@@ -153,4 +153,8 @@
         android:name="com.devtunasoft.tuneros.qa19.Qa19Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-19 source-feed acquisition gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa20.Qa20Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-20 runtime parental decision gate" />
 </manifest>
