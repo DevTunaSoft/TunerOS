@@ -128,4 +128,8 @@
         android:name="com.devtunasoft.tuneros.qa12.Qa12Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-12 DVR recovery gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa13.Qa13Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-13 timeshift live-window gate" />
 </manifest>
