@@ -140,4 +140,8 @@
         android:name="com.devtunasoft.tuneros.qa15.Qa15Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-15 repeated EPG import retention gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa16.Qa16Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-16 cancellable guide-import staging gate" />
 </manifest>
