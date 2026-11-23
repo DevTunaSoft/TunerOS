@@ -132,4 +132,8 @@
         android:name="com.devtunasoft.tuneros.qa13.Qa13Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-13 timeshift live-window gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa14.Qa14Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-14 reminder scheduling gate" />
 </manifest>
