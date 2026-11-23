@@ -177,4 +177,8 @@
         android:name="com.devtunasoft.tuneros.qa25.Qa25Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-25 catalog gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa26.Qa26Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-26 bounded DASH MPD planning gate" />
 </manifest>
