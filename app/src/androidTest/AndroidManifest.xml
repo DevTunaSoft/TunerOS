@@ -181,4 +181,8 @@
         android:name="com.devtunasoft.tuneros.qa26.Qa26Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-26 bounded DASH MPD planning gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa27.Qa27Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-27 bounded EPG colour token gate" />
 </manifest>
