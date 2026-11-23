@@ -124,4 +124,8 @@
         android:name="com.devtunasoft.tuneros.qa11.Qa11Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-11 guide-state backup gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa12.Qa12Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-12 DVR recovery gate" />
 </manifest>
