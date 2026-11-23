@@ -157,4 +157,8 @@
         android:name="com.devtunasoft.tuneros.qa20.Qa20Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-20 runtime parental decision gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa21.Qa21Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-21 report publication gate" />
 </manifest>
