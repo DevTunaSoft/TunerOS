@@ -136,4 +136,8 @@
         android:name="com.devtunasoft.tuneros.qa14.Qa14Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-14 reminder scheduling gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa15.Qa15Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-15 repeated EPG import retention gate" />
 </manifest>
