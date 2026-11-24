@@ -57,4 +57,8 @@
         android:name="com.devtunasoft.tuneros.qa63.Qa63Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-63 bounded GuideDoctor ranking gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa64.Qa64Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-64 bounded width-unit mirror" />
 </manifest>
