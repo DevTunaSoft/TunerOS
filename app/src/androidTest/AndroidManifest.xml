@@ -64,4 +64,8 @@
     <instrumentation
         android:name="com.devtunasoft.tuneros.qa66.Qa66Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa67.Qa67Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA67" />
 </manifest>
