@@ -207,4 +207,8 @@
         android:name="com.devtunasoft.tuneros.qa47.Qa47Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-47 worker shutdown gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa48.Qa48Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-48 capture storage gate" />
 </manifest>
