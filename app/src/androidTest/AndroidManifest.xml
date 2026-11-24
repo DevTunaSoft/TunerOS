@@ -41,4 +41,8 @@
         android:name="com.devtunasoft.tuneros.qa59.Qa59Instrumentation"
         android:label="QA-59 bounded DASH listed-live verdict gate"
         android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa60.Qa60Instrumentation"
+        android:label="QA-60 bounded AbortableSlot cancellation gate"
+        android:targetPackage="com.devtunasoft.tuneros" />
 </manifest>
