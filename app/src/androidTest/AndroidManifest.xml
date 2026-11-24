@@ -203,4 +203,8 @@
         android:name="com.devtunasoft.tuneros.qa46.Qa46Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-46 identity-length completion gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa47.Qa47Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-47 worker shutdown gate" />
 </manifest>
