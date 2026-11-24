@@ -195,4 +195,8 @@
         android:name="com.devtunasoft.tuneros.qa44.Qa44Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-44 timeshift ring filesystem gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa45.Qa45Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-45 source recovery policy gate" />
 </manifest>
