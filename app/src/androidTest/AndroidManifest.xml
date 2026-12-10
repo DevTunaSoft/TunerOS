@@ -4,4 +4,8 @@
         android:name="com.devtunasoft.tuneros.qa49.Qa49Runner"
         android:label="QA49 bounded SAF admission mirror"
         android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa50.Qa50Runner"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA50 bounded EPG admission assertions" />
 </manifest>
