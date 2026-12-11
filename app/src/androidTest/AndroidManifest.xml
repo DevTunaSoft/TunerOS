@@ -149,4 +149,8 @@
         android:name="com.devtunasoft.tuneros.MultiviewUiAcceptanceInstrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="TunerOS two-tile multiview UI acceptance" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa19.Qa19Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-19 source-feed acquisition gate" />
 </manifest>
