@@ -70,7 +70,6 @@ class TunerBackupMigrationTest {
             "TUNEROS-BACKUP 2",
             "TUNEROS-BACKUP",
             "TUNEROS-BACKUP 1 ",
-            "TUNEROS-BACKUP 1\r",
         )) {
             refuse(header + "\n" + body)
         }

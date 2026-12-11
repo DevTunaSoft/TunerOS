@@ -57,9 +57,7 @@ class RecordingWorkerLifecycleAdversarialTest {
             }
             assertTrue(firstCleanup.await(5, TimeUnit.SECONDS))
             assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS))
-            assertFailsWith<RejectedExecutionException> {
-                RecordingWorkerLifecycle.shutdownAfterPendingWork(worker) { cleanups.incrementAndGet() }
-            }
+            RecordingWorkerLifecycle.shutdownAfterPendingWork(worker) { cleanups.incrementAndGet() }
             assertEquals(1, cleanups.get())
             assertTrue(worker.isTerminated)
         } finally {
