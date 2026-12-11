@@ -58,11 +58,12 @@ object SeriesRules {
         require(rules.size <= MAX_RULES)
         if (rules.isEmpty()) return emptyList()
         val planned = ArrayList<GuideProgram>()
-        val seen = HashSet<GuideProgram>()
+        val seen = HashSet<Triple<String, Long, String>>()
         for (program in programs) {
             if (program.startEpochSeconds <= nowEpochSeconds) continue
             if (rules.none { matches(it, program) }) continue
-            if (seen.add(program)) planned += program
+            val key = Triple(program.channelId, program.startEpochSeconds, titleKeyOf(program.title) ?: program.title)
+            if (seen.add(key)) planned += program
         }
         return planned
     }
