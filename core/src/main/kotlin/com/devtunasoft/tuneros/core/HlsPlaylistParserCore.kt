@@ -111,7 +111,7 @@ object HlsPlaylistParserCore {
                     "HLS playlist exceeds $MAX_TOTAL_CHARACTERS characters",
                 )
             }
-            val line = raw.trim().removePrefix("\uFEFF")
+            val line = raw.trim().removePrefix("\uFEFF").trim()
             if (line.isEmpty()) continue
             if (!sawHeader) {
                 require(line == "#EXTM3U") { "HLS playlist must begin with #EXTM3U" }
@@ -152,7 +152,11 @@ object HlsPlaylistParserCore {
                     require(!mediaSequenceSeen && !sawSegmentUri) {
                         "HLS media sequence must appear once, before the first segment"
                     }
-                    mediaSequence = line.substringAfter(':').trim().toLong()
+                    val sequenceToken = line.substringAfter(':').trim()
+                    require(!sequenceToken.startsWith('-') && !sequenceToken.startsWith('+')) {
+                        "HLS media sequence must be an unsigned decimal-integer"
+                    }
+                    mediaSequence = sequenceToken.toLong()
                     nextSequence = mediaSequence
                     mediaSequenceSeen = true
                     sawMediaTag = true
