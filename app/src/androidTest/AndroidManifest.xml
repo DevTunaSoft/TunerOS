@@ -61,4 +61,7 @@
         android:name="com.devtunasoft.tuneros.qa64.Qa64Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-64 bounded width-unit mirror" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa66.Qa66Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros" />
 </manifest>
