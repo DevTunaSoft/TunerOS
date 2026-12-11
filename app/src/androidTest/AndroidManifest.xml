@@ -21,4 +21,8 @@
         android:name="com.devtunasoft.tuneros.qa54.Qa54Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA54 bounded favorites gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa55.Qa55Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA55 bounded XMLTV token admission gate" />
 </manifest>
