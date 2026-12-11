@@ -199,4 +199,8 @@
         android:name="com.devtunasoft.tuneros.qa45.Qa45Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-45 source recovery policy gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa46.Qa46Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-46 identity-length completion gate" />
 </manifest>
