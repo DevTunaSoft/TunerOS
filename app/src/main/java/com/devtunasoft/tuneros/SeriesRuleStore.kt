@@ -26,7 +26,7 @@ internal class SeriesRuleStore(
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
-            """CREATE TABLE series_rules(
+            """CREATE TABLE IF NOT EXISTS series_rules(
                 id TEXT PRIMARY KEY,
                 title_key TEXT NOT NULL,
                 channel_id TEXT,

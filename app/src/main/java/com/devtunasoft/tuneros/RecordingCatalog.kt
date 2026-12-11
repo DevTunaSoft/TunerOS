@@ -30,7 +30,7 @@ internal class RecordingCatalog(
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL(
-                """CREATE TABLE recordings_v2(
+                """CREATE TABLE IF NOT EXISTS recordings_v2(
                     id TEXT PRIMARY KEY,
                     title TEXT NOT NULL,
                     channel_id TEXT NOT NULL,
@@ -62,7 +62,7 @@ internal class RecordingCatalog(
 
     private fun createSchema(db: SQLiteDatabase) {
         db.execSQL(
-            """CREATE TABLE recordings(
+            """CREATE TABLE IF NOT EXISTS recordings(
                 id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
                 channel_id TEXT NOT NULL,
@@ -79,8 +79,8 @@ internal class RecordingCatalog(
     }
 
     private fun createIndexes(db: SQLiteDatabase) {
-        db.execSQL("CREATE INDEX recordings_state_idx ON recordings(state)")
-        db.execSQL("CREATE INDEX recordings_started_idx ON recordings(started_epoch DESC)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS recordings_state_idx ON recordings(state)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS recordings_started_idx ON recordings(started_epoch DESC)")
     }
 
     /** A recording ID is immutable: never clobber an existing recording or protection flag. */
