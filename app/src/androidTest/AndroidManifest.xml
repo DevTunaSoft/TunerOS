@@ -80,4 +80,8 @@
         android:name="com.devtunasoft.tuneros.qa70.Qa70Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-70 bounded capture admission gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa.PlaybackSoakInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-03 Playback Soak" />
 </manifest>
