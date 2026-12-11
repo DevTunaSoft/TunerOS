@@ -84,4 +84,8 @@
         android:name="com.devtunasoft.tuneros.qa.PlaybackSoakInstrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-03 Playback Soak" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.TvGuideLayoutInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="TunerOS TV guide layout acceptance" />
 </manifest>
