@@ -144,4 +144,8 @@
         android:name="com.devtunasoft.tuneros.qa16.Qa16Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-16 cancellable guide-import staging gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa17.Qa17Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-17 SAF destination and recording location gate" />
 </manifest>
