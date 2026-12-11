@@ -136,7 +136,6 @@
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-17 SAF destination and recording location gate" />
     <instrumentation
-<<<<<<< HEAD
         android:name="com.devtunasoft.tuneros.MultiviewUiAcceptanceInstrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="TunerOS two-tile multiview UI acceptance" />
@@ -181,13 +180,10 @@
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-28 bounded multiview admission gate" />
     <instrumentation
-<<<<<<< HEAD
         android:name="com.devtunasoft.tuneros.qa50.Qa50Runner"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA50 bounded EPG admission assertions" />
     <instrumentation
-<<<<<<< HEAD
-<<<<<<< HEAD
         android:name="com.devtunasoft.tuneros.qa53.Qa53Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA53 bounded M3U metadata hygiene assertions" />
