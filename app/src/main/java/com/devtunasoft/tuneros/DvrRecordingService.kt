@@ -365,7 +365,8 @@ class DvrRecordingService : Service() {
             },
         )
         output.flush()
-        val deadlineReached = nowSeconds() >= endEpochSeconds && !cancelled.get()
+        val deadlineReached = nowSeconds() >= endEpochSeconds &&
+            !cancelled.get() && !cancellationEpoch.isCancelled(recordingEpoch)
         return when (result.stopReason) {
             StreamRecorder.StopReason.END_OF_STREAM -> {
                 if (deadlineReached) CaptureOutcome("COMPLETED", result.bytesWritten, true)
@@ -499,7 +500,7 @@ class DvrRecordingService : Service() {
                 DashCaptureEngine.StopReason.DEADLINE ->
                     CaptureOutcome("COMPLETED", result.bytesWritten, true)
                 DashCaptureEngine.StopReason.CANCELLED ->
-                    if (reachedStop && !cancelled.get()) {
+                    if (reachedStop && !cancelled.get() && !cancellationEpoch.isCancelled(recordingEpoch)) {
                         CaptureOutcome("COMPLETED", result.bytesWritten, true)
                     } else {
                         CaptureOutcome("CANCELLED", result.bytesWritten, false)
