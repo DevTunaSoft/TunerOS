@@ -104,4 +104,8 @@
         android:name="com.devtunasoft.tuneros.qa06.Qa06LargeEpgInstrumentation"
         android:label="QA06 large Classic Cable EPG bounded assertions"
         android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.Qa07Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-07 scratch PIN and bounded-list checks" />
 </manifest>
