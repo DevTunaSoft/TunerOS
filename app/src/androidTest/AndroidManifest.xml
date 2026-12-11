@@ -92,4 +92,8 @@
         android:name="com.devtunasoft.tuneros.qa05.Qa05GuideInstrumentation"
         android:label="QA05 guide search and hide-no-EPG assertions"
         android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.Sec02PrivacyInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="SEC-02 privacy QA" />
 </manifest>
