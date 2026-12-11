@@ -185,4 +185,8 @@
         android:name="com.devtunasoft.tuneros.qa27.Qa27Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-27 bounded EPG colour token gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa28.Qa28Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-28 bounded multiview admission gate" />
 </manifest>
