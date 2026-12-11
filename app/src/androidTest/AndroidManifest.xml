@@ -17,4 +17,8 @@
         android:name="com.devtunasoft.tuneros.qa52.Qa52Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA52 bounded player reuse assertions" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa54.Qa54Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA54 bounded favorites gate" />
 </manifest>
