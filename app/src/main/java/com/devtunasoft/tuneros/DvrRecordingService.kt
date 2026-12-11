@@ -10,8 +10,6 @@ import com.devtunasoft.tuneros.core.AbortableSlot
 import com.devtunasoft.tuneros.core.DashCaptureEngine
 import com.devtunasoft.tuneros.core.HlsByteRange
 import com.devtunasoft.tuneros.core.HlsCaptureEngine
-import com.devtunasoft.tuneros.core.RecordingPolicy
-import com.devtunasoft.tuneros.core.RecordingState
 import com.devtunasoft.tuneros.core.RecordingWorkerLifecycle
 import com.devtunasoft.tuneros.core.StreamRecorder
 import java.io.InputStream
@@ -20,14 +18,32 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
+/** Capture results use the shared outcome so finalization obeys one testable policy. */
+private typealias CaptureOutcome = RecordingOutcome
+
 /**
- * A STOP is terminal for the recording it stopped, even if a new START resets the shared
- * cancellation flag before the old worker finalizes. Epochs are monotonic: a STOP marks the
- * current epoch, and a recording consults only its own token when settling an outcome.
+ * Tracks which accepted START owns service teardown. A finishing capture worker must not strip
+ * the foreground notification or stop the service after a newer START has claimed it.
  */
+internal class DvrServiceTeardownGate {
+    private val ownerStartId = AtomicInteger(0)
+
+    /** A START that won the single-recorder slot now owns service teardown. */
+    fun beginStart(startId: Int) {
+        ownerStartId.set(startId)
+    }
+
+    /**
+     * Grants teardown only to the current owner and clears the claim atomically. A stale
+     * worker must not remove the newer recording's foreground notification or stop its service.
+     */
+    fun releaseIfOwner(startId: Int): Boolean = ownerStartId.compareAndSet(startId, 0)
+}
+
 internal class DvrCancellationEpoch {
     private val currentEpoch = AtomicLong(0)
     private val lastCancelledEpoch = AtomicLong(0)
@@ -70,17 +86,11 @@ class DvrRecordingService : Service() {
         private const val CATALOG_PROGRESS_BYTES = 4L * 1024 * 1024
     }
 
-    private data class CaptureOutcome(
-        val state: String,
-        val bytesWritten: Long,
-        val finalizeFile: Boolean,
-        val failureReason: String? = null,
-    )
-
     private val worker = Executors.newSingleThreadExecutor()
     private val cancelled = AtomicBoolean(false)
     private val cancellationEpoch = DvrCancellationEpoch()
     private val activeRecordingId = AtomicReference<String?>(null)
+    private val teardownGate = DvrServiceTeardownGate()
     private val connections = AbortableSlot<HttpURLConnection> { it.disconnect() }
     private val catalogLazy = lazy { RecordingCatalog(this, qaCatalogDatabaseName ?: "recordings.db") }
     private val catalog: RecordingCatalog get() = catalogLazy.value
@@ -150,18 +160,21 @@ class DvrRecordingService : Service() {
             return
         }
 
+        teardownGate.beginStart(startId)
+
         val endEpochSeconds = intent.getLongExtra(EXTRA_END_EPOCH_SECONDS, Long.MAX_VALUE)
         cancelled.set(false)
+        val recordingEpoch = cancellationEpoch.beginRecording()
         connections.reset()
         if (!catalog.tryInsertStart(id, title, channelId, nowSeconds())) {
             if (scheduleKey != null) {
                 failScheduledDispatch(id, scheduleKey, "Recording ID already exists")
             }
             activeRecordingId.compareAndSet(id, null)
+            abandonStart(startId)
             stopSelf(startId)
             return
         }
-        val recordingEpoch = cancellationEpoch.beginRecording()
         val foregroundAccepted = runCatching {
             startForeground(
                 NOTIFICATION_ID,
@@ -180,6 +193,7 @@ class DvrRecordingService : Service() {
                 failScheduledDispatch(id, scheduleKey, "Foreground start failed")
             }
             activeRecordingId.compareAndSet(id, null)
+            abandonStart(startId)
             stopSelf(startId)
             return
         }
@@ -195,7 +209,7 @@ class DvrRecordingService : Service() {
                 // service startup; do not record or delete another schedule's key.
                 catalog.finish(id, "FAILED", nowSeconds(), 0, null, "Schedule cancelled before start")
                 activeRecordingId.compareAndSet(id, null)
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                abandonStart(startId)
                 stopSelf()
                 return
             }
@@ -220,12 +234,20 @@ class DvrRecordingService : Service() {
                 capture(id, url, endEpochSeconds, userAgent, referer, recordingEpoch)
             } finally {
                 activeRecordingId.set(null)
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                // Not stopSelf(startId): a later Stop command makes that id stale and Android
-                // would keep the service running after the recording ended.
-                stopSelf()
+                if (teardownGate.releaseIfOwner(startId)) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    // Not stopSelf(startId): a later Stop command makes that id stale and Android
+                    // would keep the service running after the recording ended.
+                    stopSelf()
+                }
             }
         }
+    }
+
+    /** A START that claimed teardown but was refused clears its claim and notification. */
+    private fun abandonStart(startId: Int) {
+        teardownGate.releaseIfOwner(startId)
+        stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     /**
@@ -298,19 +320,21 @@ class DvrRecordingService : Service() {
             applyOutcome(id, sink, outcome, recordingEpoch)
         } catch (error: Exception) {
             val bytes = sink?.bytesWritten ?: 0L
-            // A STOP for this recording stays terminal even if a newer START reset the flag.
             val wasCancelled = cancelled.get() || cancellationEpoch.isCancelled(recordingEpoch)
-            val state = if (wasCancelled) "CANCELLED" else if (bytes > 0) "PARTIAL" else "FAILED"
+            val fault = StorageFaultPolicy.classify(error, wasCancelled)
+            val terminal = StorageCatalogPolicy.decide(fault, bytes, wasCancelled)
             catalog.finish(
                 id = id,
-                state = state,
+                state = terminal.state,
                 stoppedEpochSeconds = nowSeconds(),
                 bytesWritten = bytes,
-                storageLocation = sink?.location?.takeIf { bytes > 0 },
-                failureReason = if (wasCancelled) null else error.javaClass.simpleName,
+                // A PARTIAL row may keep its .partial path; a failure never claims a completed file.
+                storageLocation = if (terminal.state == "PARTIAL") sink?.location
+                    else terminal.completedLocation,
+                failureReason = fault.code,
             )
-            if (bytes == 0L) sink?.delete()
-            observeOutcome(state, bytes)
+            if (terminal.discardFile) sink?.delete()
+            observeOutcome(terminal.state, bytes)
         } finally {
             initialConnection?.disconnect()
             connections.abortCurrent()
@@ -429,26 +453,6 @@ class DvrRecordingService : Service() {
         }
     }
 
-    /**
-     * A capture that reached its stop without writing a byte is a failure, even at the scheduled
-     * deadline. Keeping it COMPLETED would offer an empty file for playback.
-     */
-    private fun settledOutcome(requested: CaptureOutcome): CaptureOutcome {
-        val state = RecordingPolicy.finalState(
-            RecordingState.valueOf(requested.state),
-            requested.bytesWritten,
-        ).name
-        return if (state == requested.state) {
-            requested
-        } else {
-            requested.copy(
-                state = state,
-                finalizeFile = false,
-                failureReason = "No bytes before scheduled stop",
-            )
-        }
-    }
-
     private fun captureDash(
         id: String,
         streamUrl: String,
@@ -513,43 +517,37 @@ class DvrRecordingService : Service() {
         requested: CaptureOutcome,
         recordingEpoch: Long,
     ) {
-        // The shared flag may have been reset by a newer START; the epoch holds this capture's STOP.
-        val stoppedForThisRecording = cancellationEpoch.isCancelled(recordingEpoch)
-        val outcome = if (stoppedForThisRecording && requested.state != "CANCELLED") {
-            requested.copy(
-                state = "CANCELLED",
-                finalizeFile = false,
-                failureReason = null,
-            )
-        } else {
-            settledOutcome(requested)
-        }
-        if (outcome.finalizeFile) {
+        // Read cancellation once, at the moment of finalization: STOP or onDestroy after the
+        // copy loop must not allow a partial capture to be promoted to COMPLETED.
+        val cancelledNow = cancelled.get() || cancellationEpoch.isCancelled(recordingEpoch)
+        val decision = RecordingOutcomePolicy.settle(requested, cancelledNow, sink.bytesWritten)
+        if (decision.finalize) {
             val finalizedLocation = sink.finalizeRecording()
             val state = if (finalizedLocation != null) "COMPLETED" else "PARTIAL"
             catalog.finish(
                 id = id,
                 state = state,
                 stoppedEpochSeconds = nowSeconds(),
-                bytesWritten = outcome.bytesWritten,
-                storageLocation = finalizedLocation ?: sink.location.takeIf { outcome.bytesWritten > 0 },
+                bytesWritten = requested.bytesWritten,
+                storageLocation = finalizedLocation ?: sink.location.takeIf { requested.bytesWritten > 0 },
                 failureReason = if (finalizedLocation != null) null else
-                    "Unable to finalize recording output",
+                    StorageFault(StorageFaultKind.FINALIZATION_FAILED).code,
             )
-            observeOutcome(state, outcome.bytesWritten)
+            observeOutcome(state, requested.bytesWritten)
             return
         }
 
-        if (outcome.bytesWritten == 0L && outcome.state == "FAILED") sink.delete()
+        // Cancellation is terminal: delete the partial so no orphan is left behind.
+        if (decision.discardEmpty || cancelledNow) sink.delete()
         catalog.finish(
             id = id,
-            state = outcome.state,
+            state = decision.state,
             stoppedEpochSeconds = nowSeconds(),
-            bytesWritten = outcome.bytesWritten,
-            storageLocation = sink.location.takeIf { outcome.bytesWritten > 0 },
-            failureReason = outcome.failureReason,
+            bytesWritten = requested.bytesWritten,
+            storageLocation = sink.location.takeIf { requested.bytesWritten > 0 && !cancelledNow },
+            failureReason = decision.failureReason,
         )
-        observeOutcome(outcome.state, outcome.bytesWritten)
+        observeOutcome(decision.state, requested.bytesWritten)
     }
 
     private fun observeOutcome(state: String, bytes: Long) {

@@ -27,6 +27,10 @@ object TunerBackup {
     private val credentialLike = Regex("(?i)(pass(word|wd)?|token|secret|api[_-]?key|authorization)\\s*[=:]")
 
     fun encode(contents: BackupContents): String {
+        // Import normalizes restricted names and refuses one that becomes empty (or a set above the cap). Apply the
+        // same rule here so a file we export can always be imported.
+        ParentalPolicy.normalizeAll(contents.restrictedGroups)
+        ParentalPolicy.normalizeAll(contents.restrictedChannels)
         val lines = ArrayList<String>()
         for (favorite in contents.favorites.sorted()) {
             lines += "favorite\t" + field(favorite, allowEmpty = false)
@@ -51,7 +55,9 @@ object TunerBackup {
 
     fun decode(text: String): BackupContents {
         require(text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "the backup is too large" }
-        val lines = text.split('\n')
+        // A backup that travelled through a text editor can use CRLF. Values carry their own CR as "\\r",
+        // so a raw trailing CR is only ever a line terminator.
+        val lines = text.split('\n').map { it.removeSuffix("\r") }
         require(lines.firstOrNull() == HEADER) { "the file is not a TunerOS backup of this version" }
         val favorites = LinkedHashSet<String>()
         val mappings = LinkedHashMap<String, String>()
