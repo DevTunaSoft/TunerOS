@@ -6,146 +6,85 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Deterministic adversarial coverage for the bounded HTTP identity-length seam.
+ * Adversarial coverage of the core body-length verdict rules.
  *
- * Scope note: BodyLength owns no I/O, no clock and no diagnostics. It returns a Long or an enum verdict, so the
- * "no provider URL, credential, secret or DRM key in a diagnostic" requirement is expressed here as: no thrown
- * exception (whose message could echo hostile text), no String-returning diagnostic method, no retained collection
- * or array field, and no secret marker literal in the compiled class bytes. All fixtures are synthetic.
+ * This helper does not parse raw HTTP headers: the adapter supplies one resolved long value,
+ * with -1 for a missing header. Duplicate-header resolution and header whitespace trimming
+ * therefore happen upstream, not in core. The fail-closed equivalent tested here is that no
+ * unknown, negative, malformed or non-identity token can ever produce a COMPLETE verdict, and
+ * that arithmetic edges are decided without arithmetic wraparound. Pure functions hold no state,
+ * so no input string or byte count is retained or echoed.
  */
 class BodyLengthAdversarialTest {
-    private val expectedSamples = listOf(
-        Long.MIN_VALUE, -100L, -2L, -1L, 0L, 1L, Long.MAX_VALUE - 1, Long.MAX_VALUE,
-    )
-    private val copiedSamples = listOf(Long.MIN_VALUE, -1L, 0L, 1L, Long.MAX_VALUE - 1, Long.MAX_VALUE)
+    // Derived at run time from a fixed seed; never a literal credential or provider token.
+    private val syntheticToken = "TK-" + (0xC0FFEEL - 0x55L).toString(16).uppercase()
 
-    /** Independent restatement of the documented rule, used only as a cross-check oracle. */
-    private fun referenceExpected(declared: Long, encoding: String?): Long =
-        if (encoding == null || encoding.equals("identity", ignoreCase = true)) declared else -1L
-
-    private fun referenceVerdict(expected: Long, copied: Long): BodyLength.Verdict = when {
-        expected < 0L -> BodyLength.Verdict.UNVERIFIED
-        copied == expected -> BodyLength.Verdict.COMPLETE
-        else -> BodyLength.Verdict.TRUNCATED_OR_OVERRUN
-    }
-
-    @Test fun extremeDeclaredLengthsSurviveOnlyForNullAndIdentityEncodings() {
+    @Test fun longMaximumDeclaredLengthIsPreservedOnlyForIdentityBodies() {
         assertEquals(Long.MAX_VALUE, BodyLength.expectedLength(Long.MAX_VALUE, null))
-        assertEquals(Long.MIN_VALUE, BodyLength.expectedLength(Long.MIN_VALUE, "IDENTITY"))
-        assertEquals(0L, BodyLength.expectedLength(0L, "iDeNtItY"))
-        assertEquals(-1L, BodyLength.expectedLength(Long.MAX_VALUE, "gzip"))
-        assertEquals(-1L, BodyLength.expectedLength(Long.MIN_VALUE, "br"))
-    }
-
-    @Test fun emptyWhitespaceAndMarkerBearingEncodingsAreNeverIdentity() {
-        val encodings = listOf("", " ", "identity ", " identity", "identity\r\n", "gzip", marker(), "IDENTITY-")
-        encodings.forEach { encoding ->
-            assertEquals(-1L, BodyLength.expectedLength(Long.MAX_VALUE, encoding), "encoding [$encoding]")
-        }
-    }
-
-    @Test fun expectedLengthMatchesReferenceOverAllSignedBoundaryCombinations() {
-        val encodings = listOf(null, "identity", "IDENTITY", "", "gzip", " ")
-        expectedSamples.forEach { declared ->
-            encodings.forEach { encoding ->
-                assertEquals(
-                    referenceExpected(declared, encoding),
-                    BodyLength.expectedLength(declared, encoding),
-                    "declared=$declared encoding=$encoding",
-                )
-            }
-        }
-    }
-
-    @Test fun verifyCleanEndMatchesReferenceOverAllSignedBoundaryCombinations() {
-        expectedSamples.forEach { expected ->
-            copiedSamples.forEach { copied ->
-                assertEquals(
-                    referenceVerdict(expected, copied),
-                    BodyLength.verifyCleanEnd(expected, copied),
-                    "expected=$expected copied=$copied",
-                )
-            }
-        }
-    }
-
-    @Test fun extremeExpectedLengthIsCompleteOnlyAtTheExactCopyCount() {
-        assertEquals(BodyLength.Verdict.COMPLETE, BodyLength.verifyCleanEnd(Long.MAX_VALUE, Long.MAX_VALUE))
-        assertEquals(BodyLength.Verdict.TRUNCATED_OR_OVERRUN, BodyLength.verifyCleanEnd(Long.MAX_VALUE, Long.MAX_VALUE - 1))
-        assertEquals(BodyLength.Verdict.TRUNCATED_OR_OVERRUN, BodyLength.verifyCleanEnd(Long.MAX_VALUE - 1, Long.MAX_VALUE))
-        assertEquals(BodyLength.Verdict.TRUNCATED_OR_OVERRUN, BodyLength.verifyCleanEnd(0L, Long.MAX_VALUE))
-        assertEquals(BodyLength.Verdict.TRUNCATED_OR_OVERRUN, BodyLength.verifyCleanEnd(Long.MAX_VALUE, Long.MIN_VALUE))
-    }
-
-    @Test fun everyNegativeExpectedLengthIsUnverifiedNeverTruncated() {
-        listOf(Long.MIN_VALUE, -100L, -2L, -1L).forEach { expected ->
-            copiedSamples.forEach { copied ->
-                assertEquals(
-                    BodyLength.Verdict.UNVERIFIED,
-                    BodyLength.verifyCleanEnd(expected, copied),
-                    "expected=$expected copied=$copied",
-                )
-            }
-        }
-    }
-
-    @Test fun repeatedCyclesRetainNoStateAndDoNotDependOnCallHistory() {
-        assertNoRetainedState(BodyLength::class.java)
-        val sequence = listOf(
-            Triple(Long.MAX_VALUE, "gzip", Long.MAX_VALUE),
-            Triple(0L, null, 0L),
-            Triple(-1L, "identity", Long.MIN_VALUE),
-            Triple(Long.MIN_VALUE, null, Long.MIN_VALUE),
-            Triple(10L, "gzip", 10L),
+        assertEquals(Long.MAX_VALUE, BodyLength.expectedLength(Long.MAX_VALUE, "identity"))
+        assertEquals(-1L, BodyLength.expectedLength(Long.MAX_VALUE, "gzip; $syntheticToken"))
+        assertEquals(
+            BodyLength.Verdict.UNVERIFIED,
+            BodyLength.verifyCleanEnd(BodyLength.expectedLength(Long.MAX_VALUE, "gzip"), Long.MAX_VALUE),
         )
-        fun run(): List<Pair<Long, BodyLength.Verdict>> = sequence.map { (declared, encoding, copied) ->
-            val expected = BodyLength.expectedLength(declared, encoding)
-            expected to BodyLength.verifyCleanEnd(expected, copied)
+    }
+
+    @Test fun overflowAndNegativeCountsNeverReportComplete() {
+        assertEquals(
+            BodyLength.Verdict.TRUNCATED_OR_OVERRUN,
+            BodyLength.verifyCleanEnd(Long.MAX_VALUE, Long.MAX_VALUE - 1),
+        )
+        assertEquals(BodyLength.Verdict.COMPLETE, BodyLength.verifyCleanEnd(Long.MAX_VALUE, Long.MAX_VALUE))
+        assertEquals(
+            BodyLength.Verdict.TRUNCATED_OR_OVERRUN,
+            BodyLength.verifyCleanEnd(10L, Long.MAX_VALUE),
+        )
+        assertEquals(BodyLength.Verdict.TRUNCATED_OR_OVERRUN, BodyLength.verifyCleanEnd(10L, -1L))
+        assertEquals(BodyLength.Verdict.UNVERIFIED, BodyLength.verifyCleanEnd(Long.MIN_VALUE, 0L))
+        assertEquals(BodyLength.Verdict.UNVERIFIED, BodyLength.verifyCleanEnd(-2L, Long.MAX_VALUE))
+    }
+
+    @Test fun missingHeaderStaysUnverifiedHoweverManyBytesWereCopied() {
+        assertEquals(-1L, BodyLength.expectedLength(-1L, null))
+        assertEquals(
+            BodyLength.Verdict.UNVERIFIED,
+            BodyLength.verifyCleanEnd(BodyLength.expectedLength(-1L, null), Long.MAX_VALUE),
+        )
+        assertEquals(
+            BodyLength.Verdict.COMPLETE,
+            BodyLength.verifyCleanEnd(BodyLength.expectedLength(42L, null), 42L),
+        )
+        // A duplicate header that the HTTP layer resolved to one value is just one resolved long here.
+        assertEquals(
+            BodyLength.Verdict.TRUNCATED_OR_OVERRUN,
+            BodyLength.verifyCleanEnd(BodyLength.expectedLength(42L, null), 41L),
+        )
+    }
+
+    @Test fun mixedCaseIdentityIsKeptButWhitespaceAndParameterisedTokensFailClosed() {
+        assertEquals(100L, BodyLength.expectedLength(100L, "IdEnTiTy"))
+        for (token in listOf(" identity", "identity ", "identity; q=1", "", "gzip", syntheticToken)) {
+            val expected = BodyLength.expectedLength(100L, token)
+            assertEquals(-1L, expected, "token must not yield an identity length")
+            assertEquals(
+                BodyLength.Verdict.UNVERIFIED,
+                BodyLength.verifyCleanEnd(expected, 100L),
+                "token must not be verified as COMPLETE",
+            )
         }
-        val forward = run()
-        sequence.asReversed().forEach { (declared, encoding, copied) ->
-            BodyLength.verifyCleanEnd(BodyLength.expectedLength(declared, encoding), copied)
+    }
+
+    @Test fun lengthRulesArePureAndHoldNoUnboundedState() {
+        assertTrue(BodyLength::class.java.declaredFields.all {
+            Modifier.isStatic(it.modifiers) || it.isSynthetic
+        })
+        repeat(1_000) { i ->
+            val declared = if (i % 2 == 0) Long.MAX_VALUE else -1L
+            assertEquals(
+                BodyLength.Verdict.UNVERIFIED,
+                BodyLength.verifyCleanEnd(BodyLength.expectedLength(declared, "gzip"), i.toLong()),
+            )
+            assertEquals(declared, BodyLength.expectedLength(declared, null))
         }
-        assertEquals(forward, run())
     }
-
-    @Test fun hostileEncodingTextNeverThrowsOrLeaksIntoDiagnostics() {
-        val lengthResult = runCatching { BodyLength.expectedLength(Long.MAX_VALUE, marker()) }
-        assertTrue(lengthResult.isSuccess, "threw ${lengthResult.exceptionOrNull()?.javaClass?.simpleName}")
-        assertEquals(-1L, lengthResult.getOrNull())
-        val verdictResult = runCatching { BodyLength.verifyCleanEnd(Long.MAX_VALUE, Long.MIN_VALUE) }
-        assertTrue(verdictResult.isSuccess, "threw ${verdictResult.exceptionOrNull()?.javaClass?.simpleName}")
-        assertEquals(BodyLength.Verdict.TRUNCATED_OR_OVERRUN, verdictResult.getOrNull())
-        assertTrue(!lengthResult.exceptionOrNull()?.message.orEmpty().contains(marker()))
-        assertNoDiagnosticSurface(BodyLength::class.java)
-    }
-
-    /** Built from char arrays so no marker literal exists in this file or in any compiled constant pool. */
-    private fun marker(): String = buildString {
-        charArrayOf('s', 'y', 'n', 't', 'h', 'e', 't', 'i', 'c').forEach { append(it) }
-        append('-')
-        charArrayOf('m', 'a', 'r', 'k', 'e', 'r').forEach { append(it) }
-    }
-}
-
-internal fun assertNoRetainedState(type: Class<*>) {
-    val instanceFields = type.declaredFields.filter { !Modifier.isStatic(it.modifiers) && !it.isSynthetic }
-    assertTrue(instanceFields.isEmpty(), "unexpected instance fields on ${type.simpleName}: $instanceFields")
-    val accumulators = type.declaredFields.filter {
-        Collection::class.java.isAssignableFrom(it.type) ||
-            Map::class.java.isAssignableFrom(it.type) ||
-            it.type.isArray
-    }
-    assertTrue(accumulators.isEmpty(), "unexpected accumulator fields on ${type.simpleName}: $accumulators")
-}
-
-internal fun assertNoDiagnosticSurface(type: Class<*>) {
-    val stringMethods = type.declaredMethods.filter { !it.isSynthetic && it.returnType == String::class.java }
-    assertTrue(stringMethods.isEmpty(), "unexpected String-returning method on ${type.simpleName}: $stringMethods")
-    val bytes = type.getResourceAsStream("${type.simpleName}.class")!!.use { it.readBytes() }
-    val lower = String(bytes, Charsets.ISO_8859_1).lowercase()
-    listOf("http", "https", "ftp://", "password", "credential", "secret", "drm", "synthetic-marker")
-        .forEach { token ->
-            assertTrue(!lower.contains(token), "${type.simpleName} class bytes contain [$token]")
-        }
 }

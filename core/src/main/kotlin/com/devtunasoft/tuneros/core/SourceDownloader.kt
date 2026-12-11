@@ -28,7 +28,10 @@ class SourceDownloader(
                     if (hop == MAX_REDIRECTS) throw IllegalArgumentException("Too many redirects")
                     val location = connection.getHeaderField("Location")
                         ?: throw IllegalArgumentException("Redirect without location")
-                    val next = checkedUrl(URL(current, location).toString())
+                    // The JDK echoes an untrusted Location in MalformedURLException messages.
+                    val resolved = runCatching { URL(current, location) }.getOrNull()
+                        ?: throw IllegalArgumentException("Invalid redirect location")
+                    val next = checkedUrl(resolved.toString())
                     if (current.protocol.equals("https", true) && !next.protocol.equals("https", true))
                         throw IllegalArgumentException("HTTPS source redirected to insecure HTTP")
                     current = next
@@ -48,9 +51,19 @@ class SourceDownloader(
                     return object : FilterInputStream(decoded) {
                         private var count = 0L
                         override fun read(): Int {
-                            val value = super.read()
-                            if (value != -1) checkLimit(1)
-                            return value
+                            var emptyReads = 0
+                            while (true) {
+                                val value = super.read()
+                                if (value != 0) {
+                                    if (value != -1) checkLimit(1)
+                                    return value
+                                }
+                                // A malformed stream can return zero from read();
+                                // bound it exactly like the bulk read path.
+                                if (++emptyReads >= MAX_EMPTY_READS) {
+                                    throw IOException("Source made no progress")
+                                }
+                            }
                         }
                         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                             // A broken provider stream can repeatedly return zero.
