@@ -100,4 +100,8 @@
         android:name="com.devtunasoft.tuneros.Mv04LifecycleChurnInstrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="TunerOS multiview lifecycle churn acceptance" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa06.Qa06LargeEpgInstrumentation"
+        android:label="QA06 large Classic Cable EPG bounded assertions"
+        android:targetPackage="com.devtunasoft.tuneros" />
 </manifest>
