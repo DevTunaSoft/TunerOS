@@ -89,6 +89,7 @@ class DvrRecordingService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     private val cancelled = AtomicBoolean(false)
     private val cancellationEpoch = DvrCancellationEpoch()
+    private val currentRecordingEpoch = AtomicLong(0)
     private val activeRecordingId = AtomicReference<String?>(null)
     private val teardownGate = DvrServiceTeardownGate()
     private val connections = AbortableSlot<HttpURLConnection> { it.disconnect() }
@@ -244,10 +245,10 @@ class DvrRecordingService : Service() {
         }
     }
 
-    /** A START that claimed teardown but was refused clears its claim and notification. */
     private fun abandonStart(startId: Int) {
-        teardownGate.releaseIfOwner(startId)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (teardownGate.releaseIfOwner(startId)) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        }
     }
 
     /**
@@ -277,6 +278,7 @@ class DvrRecordingService : Service() {
         var sink: RecordingSink? = null
         var initialConnection: HttpURLConnection? = null
         try {
+            currentRecordingEpoch.set(recordingEpoch)
             sink = RecordingSinkFactory.create(
                 context = this,
                 safeId = safeId,
@@ -286,8 +288,8 @@ class DvrRecordingService : Service() {
 
             val outcome = if (looksLikeHls(streamUrl)) {
                 captureHls(
-                    id, streamUrl, endEpochSeconds, userAgent, referer, sink,
-                )
+                                    id, streamUrl, endEpochSeconds, userAgent, referer, sink, recordingEpoch,
+                                )
             } else {
                 val connection = openHttp(streamUrl, userAgent, referer, null)
                 initialConnection = connection
@@ -299,8 +301,8 @@ class DvrRecordingService : Service() {
                     when (detected) {
                         "HLS", "DASH" -> null
                         else -> sink.openOutput().use { output ->
-                            captureRaw(id, input, output, endEpochSeconds, sink)
-                        }
+                                                    captureRaw(id, input, output, endEpochSeconds, sink, recordingEpoch)
+                                                }
                     }
                 }
                 if (probedOutcome != null) {
@@ -309,11 +311,11 @@ class DvrRecordingService : Service() {
                     connection.disconnect()
                     initialConnection = null
                     if (manifestType == "DASH") {
-                        captureDash(id, streamUrl, endEpochSeconds, userAgent, referer, sink)
+                        captureDash(id, streamUrl, endEpochSeconds, userAgent, referer, sink, recordingEpoch)
                     } else {
                         captureHls(
-                            id, streamUrl, endEpochSeconds, userAgent, referer, sink,
-                        )
+                                            id, streamUrl, endEpochSeconds, userAgent, referer, sink, recordingEpoch,
+                                        )
                     }
                 }
             }
@@ -347,13 +349,14 @@ class DvrRecordingService : Service() {
         output: java.io.OutputStream,
         endEpochSeconds: Long,
         sink: RecordingSink,
+        recordingEpoch: Long,
     ): CaptureOutcome {
         var lastCatalogBytes = 0L
         val result = StreamRecorder().copy(
             input = input,
             output = output,
             freeBytes = sink::freeBytes,
-            cancelled = { cancelled.get() || nowSeconds() >= endEpochSeconds },
+            cancelled = { cancelled.get() || cancellationEpoch.isCancelled(recordingEpoch) || nowSeconds() >= endEpochSeconds },
             onProgress = { total ->
                 if (total - lastCatalogBytes >= CATALOG_PROGRESS_BYTES) {
                     catalog.updateProgress(id, total)
@@ -393,6 +396,7 @@ class DvrRecordingService : Service() {
         userAgent: String?,
         referer: String?,
         sink: RecordingSink,
+        recordingEpoch: Long,
     ): CaptureOutcome {
         var lastCatalogBytes = 0L
         sink.openOutput().use { output ->
@@ -407,7 +411,7 @@ class DvrRecordingService : Service() {
                 output = output,
                 endEpochSeconds = endEpochSeconds,
                 source = source,
-                cancelled = { cancelled.get() },
+                cancelled = { cancelled.get() || cancellationEpoch.isCancelled(recordingEpoch) },
                 nowEpochSeconds = ::nowSeconds,
                 sleepMillis = ::sleepRecordingPoll,
                 onProgress = { total ->
@@ -460,6 +464,7 @@ class DvrRecordingService : Service() {
         userAgent: String?,
         referer: String?,
         sink: RecordingSink,
+        recordingEpoch: Long,
     ): CaptureOutcome {
         var lastCatalogBytes = 0L
         val source = AndroidDashCaptureSource(
@@ -472,7 +477,7 @@ class DvrRecordingService : Service() {
                 output = output,
                 endEpochSeconds = endEpochSeconds,
                 source = source,
-                cancelled = { cancelled.get() },
+                cancelled = { cancelled.get() || cancellationEpoch.isCancelled(recordingEpoch) },
                 nowEpochSeconds = ::nowSeconds,
                 sleepMillis = ::sleepRecordingPoll,
                 onProgress = { total ->
@@ -596,7 +601,7 @@ class DvrRecordingService : Service() {
 
     private fun sleepRecordingPoll(delayMillis: Long) {
         var remaining = delayMillis
-        while (remaining > 0 && !cancelled.get()) {
+        while (remaining > 0 && !cancelled.get() && !cancellationEpoch.isCancelled(currentRecordingEpoch.get())) {
             val chunk = minOf(remaining, 250L)
             Thread.sleep(chunk)
             remaining -= chunk
