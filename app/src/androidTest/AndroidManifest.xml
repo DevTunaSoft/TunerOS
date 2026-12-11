@@ -116,4 +116,8 @@
         android:name="com.devtunasoft.tuneros.Qa09DiagnosticsInstrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-09 shareable diagnostics gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.Qa10EventLogInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-10 event-log aggregation gate" />
 </manifest>
