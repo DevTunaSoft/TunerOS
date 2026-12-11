@@ -96,4 +96,8 @@
         android:name="com.devtunasoft.tuneros.Sec02PrivacyInstrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="SEC-02 privacy QA" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.Mv04LifecycleChurnInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="TunerOS multiview lifecycle churn acceptance" />
 </manifest>
