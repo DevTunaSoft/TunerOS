@@ -45,4 +45,8 @@
         android:name="com.devtunasoft.tuneros.qa60.Qa60Instrumentation"
         android:label="QA-60 bounded AbortableSlot cancellation gate"
         android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa61.Qa61Instrumentation"
+        android:label="QA-61 bounded timeline window-shift focus gate"
+        android:targetPackage="com.devtunasoft.tuneros" />
 </manifest>
