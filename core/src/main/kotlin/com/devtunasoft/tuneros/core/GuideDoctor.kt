@@ -35,6 +35,9 @@ object GuideDoctor {
 
     private val separator = Regex("[^\\p{L}\\p{N}]+")
     private val qualityWords = setOf("hd", "sd", "fhd", "uhd", "4k", "tv", "channel", "the", "and")
+    // Same credential test as a backup value: a shareable warning must not carry a token or password even when it
+    // has no URL for the URL filter to catch. Requiring '=' or ':' keeps ordinary warning text shareable.
+    private val credentialLike = Regex("(?i)(pass(word|wd)?|token|secret|api[_-]?key|authorization)\\s*[=:]")
 
     // Only the guide parser's fixed numeric warning templates are shareable. Any other text is dropped,
     // so a warning carrying a URL, credential, PIN or payload cannot reach the summary.
@@ -53,7 +56,7 @@ object GuideDoctor {
     fun channelsWithoutSchedule(channels: List<Channel>, guide: GuideSnapshot?): List<Channel> =
         channels.filter { channel ->
             val guideId = channel.guideId
-            guide == null || guideId == null || !guide.hasSchedule(guideId)
+            guide == null || guideId.isNullOrBlank() || !guide.hasSchedule(guideId)
         }
 
     /**
@@ -104,7 +107,7 @@ object GuideDoctor {
     }
 
     private fun statusOf(guideId: String?, guide: GuideSnapshot): Status = when {
-        guideId == null -> Status.NO_GUIDE_ID
+        guideId.isNullOrBlank() -> Status.NO_GUIDE_ID
         guide.hasSchedule(guideId) -> Status.SCHEDULED
         guideId in guide.channelNames -> Status.NO_PROGRAMMES
         else -> Status.GUIDE_ID_NOT_DECLARED
@@ -157,9 +160,10 @@ object GuideDoctor {
     /**
      * A plain-text summary of [diagnosis] that the user can share on request. It holds counts, the guide's end time in
      * UTC, the check time and the guide's own warnings. It never holds channel names, guide IDs, playlist or guide URLs,
-     * or credentials. Only the parser's fixed safe warning templates are included; other text is dropped, at most 8
-     * warnings are listed and the whole summary is cut to 2,000 characters. Times java.time cannot represent are
-     * reported as "unavailable".
+     * or credentials. Only the parser's fixed safe warning templates are included; other text is dropped. A warning that
+     * contains a URL or a credential assignment is also left out, at most 8 warnings are listed and each is cut to 200
+     * characters, and the whole summary is cut to 2,000 characters. Times java.time cannot represent are reported as
+     * "unavailable".
      */
     fun summaryText(diagnosis: Diagnosis, guideWarnings: List<String>, nowEpochSeconds: Long): String = buildString {
         appendLine("TunerOS Guide Doctor summary")
@@ -181,7 +185,7 @@ object GuideDoctor {
         var header = false
         for (warning in guideWarnings) {
             if (listed == MAX_WARNINGS) break
-            if (!safeWarning.matches(warning) || warning.contains("http", ignoreCase = true) || warning.contains("://")) continue
+            if (!safeWarning.matches(warning) || warning.contains("http", ignoreCase = true) || warning.contains("://") || credentialLike.containsMatchIn(warning)) continue
             if (!header) {
                 appendLine("guide warnings:")
                 header = true

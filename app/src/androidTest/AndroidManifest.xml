@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa52.Qa52Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA52 bounded player reuse assertions" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa54.Qa54Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA54 bounded favorites gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa55.Qa55Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA55 bounded XMLTV token admission gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa56.Qa56Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA56 bounded display-number mapping gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa57.Qa57Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA57 bounded library-label composition gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa58.Qa58Instrumentation"
+        android:label="QA-58 bounded resume-position persistence gate"
+        android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa59.Qa59Instrumentation"
+        android:label="QA-59 bounded DASH listed-live verdict gate"
+        android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa60.Qa60Instrumentation"
+        android:label="QA-60 bounded AbortableSlot cancellation gate"
+        android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa61.Qa61Instrumentation"
+        android:label="QA-61 bounded timeline window-shift focus gate"
+        android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa62.Qa62Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-62 bounded timeshift segment lifecycle gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa63.Qa63Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-63 bounded GuideDoctor ranking gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa64.Qa64Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-64 bounded width-unit mirror" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa66.Qa66Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa67.Qa67Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA67" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa68.Qa68Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-68 bounded evidence gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa69.Qa69Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-69 bounded preparation gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa70.Qa70Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-70 bounded capture admission gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa.PlaybackSoakInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-03 Playback Soak" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.TvGuideLayoutInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="TunerOS TV guide layout acceptance" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa05.Qa05GuideInstrumentation"
+        android:label="QA05 guide search and hide-no-EPG assertions"
+        android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.Sec02PrivacyInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="SEC-02 privacy QA" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.Mv04LifecycleChurnInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="TunerOS multiview lifecycle churn acceptance" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa06.Qa06LargeEpgInstrumentation"
+        android:label="QA06 large Classic Cable EPG bounded assertions"
+        android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.Qa07Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-07 scratch PIN and bounded-list checks" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa08.Qa08Instrumentation"
+        android:label="QA08 bounded DVR overlap and series-rule assertions"
+        android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.Qa09DiagnosticsInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-09 shareable diagnostics gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.Qa10EventLogInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-10 event-log aggregation gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa11.Qa11Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-11 guide-state backup gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa12.Qa12Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-12 DVR recovery gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa13.Qa13Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-13 timeshift live-window gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa14.Qa14Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-14 reminder scheduling gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa15.Qa15Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-15 repeated EPG import retention gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa16.Qa16Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-16 cancellable guide-import staging gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa17.Qa17Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-17 SAF destination and recording location gate" />
+    <instrumentation
+<<<<<<< HEAD
+        android:name="com.devtunasoft.tuneros.MultiviewUiAcceptanceInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="TunerOS two-tile multiview UI acceptance" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa19.Qa19Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-19 source-feed acquisition gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa20.Qa20Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-20 runtime parental decision gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa21.Qa21Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-21 report publication gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa22.Qa22Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-22 bounded HLS admission mirror" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa23.Qa23Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-23 bounded DASH sidx admission mirror" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa24.Qa24Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-24 bounded EPG metadata mirror" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa25.Qa25Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-25 catalog gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa26.Qa26Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-26 bounded DASH MPD planning gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa27.Qa27Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-27 bounded EPG colour token gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa28.Qa28Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-28 bounded multiview admission gate" />
+    <instrumentation
+<<<<<<< HEAD
+        android:name="com.devtunasoft.tuneros.qa50.Qa50Runner"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA50 bounded EPG admission assertions" />
+    <instrumentation
+<<<<<<< HEAD
+<<<<<<< HEAD
+        android:name="com.devtunasoft.tuneros.qa53.Qa53Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA53 bounded M3U metadata hygiene assertions" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa44.Qa44Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-44 timeshift ring filesystem gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa45.Qa45Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-45 source recovery policy gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa46.Qa46Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-46 identity-length completion gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa47.Qa47Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-47 worker shutdown gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa48.Qa48Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-48 capture storage gate" />
+</manifest>
