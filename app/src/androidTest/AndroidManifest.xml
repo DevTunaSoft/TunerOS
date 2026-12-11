@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- MV-03 only: declares a bounded platform-Instrumentation runner for the two-tile
-     multiview acceptance checks. No test dependency and no application manifest edit. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <instrumentation
         android:name="com.devtunasoft.tuneros.MultiviewUiAcceptanceInstrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="TunerOS two-tile multiview UI acceptance" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa50.Qa50Runner"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA50 bounded EPG admission assertions" />
+    <instrumentation
+<<<<<<< HEAD
+        android:name="com.devtunasoft.tuneros.qa53.Qa53Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA53 bounded M3U metadata hygiene assertions" />
 </manifest>
