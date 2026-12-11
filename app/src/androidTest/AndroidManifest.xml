@@ -88,4 +88,8 @@
         android:name="com.devtunasoft.tuneros.TvGuideLayoutInstrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="TunerOS TV guide layout acceptance" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa05.Qa05GuideInstrumentation"
+        android:label="QA05 guide search and hide-no-EPG assertions"
+        android:targetPackage="com.devtunasoft.tuneros" />
 </manifest>
