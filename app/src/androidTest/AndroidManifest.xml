@@ -112,4 +112,8 @@
         android:name="com.devtunasoft.tuneros.qa08.Qa08Instrumentation"
         android:label="QA08 bounded DVR overlap and series-rule assertions"
         android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.Qa09DiagnosticsInstrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-09 shareable diagnostics gate" />
 </manifest>
