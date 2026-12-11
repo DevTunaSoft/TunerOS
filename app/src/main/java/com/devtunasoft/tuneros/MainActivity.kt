@@ -1,9 +1,11 @@
 package com.devtunasoft.tuneros
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.AlarmManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputFilter
@@ -75,6 +77,39 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
+/**
+ * Bounded guide focus anchor for configuration changes: a provider-scoped channel id and the
+ * programme start instant. No channel name, programme title, URL or EPG payload is persisted.
+ */
+internal data class FocusAnchor(val channelId: String, val programStartSeconds: Long)
+
+/** Pure save/restore contract for the focus anchor; no logging and at most two small Bundle keys. */
+internal object FocusAnchorState {
+    const val KEY_CHANNEL = "tuneros.state.focus.channel"
+    const val KEY_PROGRAM_START = "tuneros.state.focus.program"
+    private const val MAX_CHANNEL_ID = 128
+
+    @JvmStatic
+    fun save(outState: Bundle, channel: Channel?, program: GuideProgram?) {
+        val channelId = channel?.id
+        if (channelId.isNullOrBlank() || channelId.length > MAX_CHANNEL_ID) return
+        val start = program?.startEpochSeconds ?: return
+        if (start <= 0L) return
+        outState.putString(KEY_CHANNEL, channelId)
+        outState.putLong(KEY_PROGRAM_START, start)
+    }
+
+    @JvmStatic
+    fun read(state: Bundle?): FocusAnchor? {
+        if (state == null) return null
+        val channelId = state.getString(KEY_CHANNEL) ?: return null
+        if (channelId.isBlank() || channelId.length > MAX_CHANNEL_ID) return null
+        val start = state.getLong(KEY_PROGRAM_START)
+        if (start <= 0L) return null
+        return FocusAnchor(channelId, start)
+    }
+}
+
 /** First playable TunerOS slice: HTTP M3U/XMLTV import, searchable TV guide, Media3 playback. */
 class MainActivity : Activity() {
     private companion object {
@@ -99,6 +134,9 @@ class MainActivity : Activity() {
     private val recordingTreeRequestCode = 1701
     private val backupExportRequestCode = 1702
     private val backupRestoreRequestCode = 1703
+    private val postNotificationsRequestCode = 1704
+    private var postNotificationsRequested = false
+    private var pendingRecordingStart: Intent? = null
     private val downloader = SourceDownloader()
     private val searchRefresh = Runnable { renderChannels() }
     private val clockRefresh = object : Runnable {
@@ -167,6 +205,8 @@ class MainActivity : Activity() {
     private var activeChannelName: String? = null
     private var focusedChannel: Channel? = null
     private var focusedProgram: GuideProgram? = null
+    /** Anchor read from the saved Bundle; resolved once the retained or reimported data is present. */
+    private var pendingFocusAnchor: FocusAnchor? = null
     private var guideWindowStart: Long = 0
     // Window shift requests from the guide. The guide focus checks read these instead of the screen.
     private var guideWindowShiftCount = 0
@@ -237,6 +277,8 @@ class MainActivity : Activity() {
             // entries or provider URLs: Android may kill a process after saving.
             guideWindowStart = savedInstanceState?.getLong(STATE_WINDOW) ?: 0L
         }
+        pendingFocusAnchor = FocusAnchorState.read(savedInstanceState)
+        applyPendingFocusAnchor()
         window.decorView.setBackgroundColor(Color.rgb(13, 21, 34))
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1298,6 +1340,7 @@ class MainActivity : Activity() {
                 if (epoch != playlistEpoch.get() || isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess {
                     channels = it.channels
+                    applyPendingFocusAnchor()
                     val warnings = it.warnings + if (saved) emptyList() else listOf("URL not saved securely")
                     showStatus("Loaded ${it.channels.size} channels" + if (warnings.isEmpty()) "" else "; WARNING: " + warnings.joinToString("; "))
                     renderChannels()
@@ -1342,6 +1385,7 @@ class MainActivity : Activity() {
                 if (epoch != guideEpoch.get() || isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess {
                     guide = it
+                    applyPendingFocusAnchor()
                     setSourcesVisible(false)
                     syncGuideClock()
                     val warnings = it.warnings + if (saved) emptyList() else listOf("URL not saved securely")
@@ -1492,6 +1536,18 @@ class MainActivity : Activity() {
         val saved = guideMappingStore.save(guideMappings)
         showStatus("Removed the saved guide mapping for ${channel.name}" + (if (saved) "" else "; not saved"))
         renderChannels()
+    }
+
+    /** Resolve the saved anchor only when its channel and guide data are available. */
+    private fun applyPendingFocusAnchor() {
+        val anchor = pendingFocusAnchor ?: return
+        val channel = channels.firstOrNull { it.id == anchor.channelId } ?: return
+        focusedChannel = channel
+        val currentGuide = guide ?: return
+        focusedProgram = currentGuide.programs.firstOrNull {
+            it.channelId == channel.guideId && it.startEpochSeconds == anchor.programStartSeconds
+        }
+        pendingFocusAnchor = null
     }
 
     private fun renderChannels() {
@@ -1834,8 +1890,50 @@ class MainActivity : Activity() {
             channel.referer?.let { putExtra(DvrRecordingService.EXTRA_REFERER, it) }
             putExtra(DvrRecordingService.EXTRA_END_EPOCH_SECONDS, program.endEpochSeconds)
         }
-        startForegroundService(intent)
+        startRecordingWithNotificationPermission(intent)
         showStatus("Recording: " + program.title)
+    }
+
+    /** POST_NOTIFICATIONS gates the foreground recording notification on Android 13+. */
+    private fun startRecordingWithNotificationPermission(intent: Intent) {
+        if (postNotificationsGranted()) {
+            startForegroundService(intent)
+            return
+        }
+        pendingRecordingStart = intent
+        requestPostNotificationsOnce()
+    }
+
+    private fun postNotificationsGranted(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** One prompt per process. A denial never crashes and never re-prompts. */
+    private fun requestPostNotificationsOnce() {
+        if (postNotificationsRequested) {
+            showStatus("Enable notifications to see recording status")
+            return
+        }
+        postNotificationsRequested = true
+        requestPermissions(
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            postNotificationsRequestCode,
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != postNotificationsRequestCode) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            pendingRecordingStart?.let { startForegroundService(it) }
+        } else {
+            showStatus("Notifications are off; enable them to see recording status")
+        }
+        pendingRecordingStart = null
     }
 
 
@@ -1878,7 +1976,11 @@ class MainActivity : Activity() {
      * Reserves one scheduled recording and arms it. Runs on the worker thread and shows nothing itself, so a manual
      * request and a series rule take exactly the same steps.
      */
-    private fun reserveRecording(channel: Channel, program: GuideProgram): Reservation {
+    private fun reserveRecording(
+        channel: Channel,
+        program: GuideProgram,
+        seriesRuleId: String? = null,
+    ): Reservation {
         val safeChannel = channel.id.take(40).replace(Regex("[^A-Za-z0-9._-]"), "_")
         val id = "$safeChannel-${program.startEpochSeconds}"
         val sourceKey = "scheduled_recording.$id"
@@ -1897,6 +1999,7 @@ class MainActivity : Activity() {
             state = "PREPARING",
             exactAlarm = false,
             lastError = null,
+            seriesRuleId = seriesRuleId,
         )
         val reservation = runCatching {
             RecordingScheduleStore(this).use { it.insertIfAbsent(entry) }
@@ -1965,8 +2068,24 @@ class MainActivity : Activity() {
             val message = runCatching {
                 SeriesRuleStore(this).use { store ->
                     if (store.contains(rule)) {
-                        if (store.remove(rule)) "Series removed: " + program.title
-                        else "Could not remove the series rule"
+                        val outcome = cancelSeriesRuleWithSchedules(
+                            rule,
+                            object : SeriesRuleRemovalSink {
+                                override fun remove(rule: SeriesRule) = store.remove(rule)
+                            },
+                            object : SeriesScheduleCancellationSink {
+                                override fun derivedFor(ruleId: String) =
+                                    RecordingScheduleStore(this@MainActivity).use { it.derivedFor(ruleId) }
+
+                                override fun cancel(id: String, secureSourceKey: String) {
+                                    RecordingScheduler.cancel(this@MainActivity, id)
+                                    RecordingScheduleStore(this@MainActivity).use { it.delete(id) }
+                                    ScheduledRecordingSecrets.delete(secureSources, secureSourceKey)
+                                }
+                            },
+                        )
+                        "Series removed: " + program.title +
+                            (if (outcome.schedulesCancelled == 0) "" else " (${outcome.schedulesCancelled} recordings cancelled)")
                     } else {
                         added = store.add(rule, System.currentTimeMillis() / 1000)
                         if (added) "Series added: " + program.title
@@ -2008,7 +2127,8 @@ class MainActivity : Activity() {
                     skipped++
                     continue
                 }
-                when (reserveRecording(channel, program)) {
+                val ruleId = rules.firstOrNull { SeriesRules.matches(it, program) }?.id
+                when (reserveRecording(channel, program, ruleId)) {
                     is Reservation.Scheduled -> scheduled++
                     is Reservation.Conflict, Reservation.AlreadyScheduled -> skipped++
                     else -> failed++
@@ -3026,6 +3146,7 @@ class MainActivity : Activity() {
             if (::search.isInitialized) search.text.toString().take(256) else "",
         )
         outState.putLong(STATE_WINDOW, guideWindowStart)
+        FocusAnchorState.save(outState, focusedChannel, focusedProgram)
         super.onSaveInstanceState(outState)
     }
 

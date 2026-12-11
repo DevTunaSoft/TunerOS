@@ -15,8 +15,17 @@ internal object RecordingScheduler {
     // The recovery must run once on a fresh app process before the Activity
     // can queue a new preparation on its existing serial worker.
     private val startupRecoveryClaimed = AtomicBoolean(false)
+    // Both the BOOT_COMPLETED receiver and MainActivity invoke rearmPending in
+    // the same process. Without these guards a second call re-arms past-due
+    // rows with a fresh now+1s trigger and emits a duplicate telemetry batch.
+    // A blocked or partially failed pass stays retryable (e.g. after the user
+    // grants exact-alarm access); only a fully successful exact pass is claimed.
+    private val rearmInProgress = AtomicBoolean(false)
+    private val exactRearmDone = AtomicBoolean(false)
     private const val PREPARATION_RECOVERY_LIMIT = 256
     private const val PREPARATION_PAGE_SIZE = 32
+    /** Bounded one-shot retry reserved for a genuine foreground-start failure. */
+    private const val DISPATCH_RETRY_DELAY_MS = 60_000L
 
     /**
      * Called only from MainActivity's existing worker at process startup.
@@ -116,54 +125,91 @@ internal object RecordingScheduler {
         context.getSystemService(AlarmManager::class.java).cancel(alarmIntent(context, id))
     }
 
+    /**
+     * A foreground start can genuinely fail (for example a process-start
+     * restriction). Re-arm one delayed alarm on the same identity and leave the
+     * row SCHEDULED with its source secrets intact so the next delivery can
+     * still capture. Notification permission is never consulted, logged or
+     * stored here: a denied grant hides the notification, not the recording.
+     */
+    internal fun rescheduleFailedDispatch(context: Context, entry: RecordingScheduleEntry): Boolean {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            alarmManager.canScheduleExactAlarms()
+        if (!exactAllowed) return false
+        val retryAt = System.currentTimeMillis() + DISPATCH_RETRY_DELAY_MS
+        if (retryAt >= entry.endEpochSeconds * 1_000) return false
+        return runCatching {
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                retryAt,
+                alarmIntent(context, entry.id),
+            )
+            true
+        }.getOrDefault(false)
+    }
+
     /** True only when at least one pending recording was actually visited. */
     fun rearmPending(context: Context): Boolean {
-        val now = System.currentTimeMillis() / 1000
-        var visited = false
-        var exact = 0L
-        var blocked = 0L
-        var failed = 0L
+        // A boot receiver, a permission-state broadcast and MainActivity can
+        // all ask for a rearm in one process. Serialise them and let exactly
+        // one successful exact pass arm the durable rows.
+        if (!rearmInProgress.compareAndSet(false, true)) return false
         try {
-            RecordingScheduleStore(context).use { store ->
-                var after: RecordingScheduleEntry? = null
-                while (true) {
-                    val batch = store.pendingAfter(now, after = after)
-                    if (batch.isEmpty()) break
-                    visited = true
-                    for (entry in batch) {
-                        // One invalid alarm must not prevent other entries being re-armed.
-                        try {
-                            when (schedule(context, entry, store)) {
-                                Mode.EXACT -> exact++
-                                Mode.PERMISSION_REQUIRED -> blocked++
-                            }
-                        } catch (error: Exception) {
-                            failed++
-                            runCatching {
-                                store.updateAlarmMode(
-                                    entry.id,
-                                    exact = false,
-                                    lastError = "Alarm re-arm failed: " + error.javaClass.simpleName,
-                                )
+            if (exactRearmDone.get()) return false
+            val now = System.currentTimeMillis() / 1000
+            var visited = false
+            var exact = 0L
+            var blocked = 0L
+            var failed = 0L
+            try {
+                RecordingScheduleStore(context).use { store ->
+                    var after: RecordingScheduleEntry? = null
+                    while (true) {
+                        val batch = store.pendingAfter(now, after = after)
+                        if (batch.isEmpty()) break
+                        visited = true
+                        for (entry in batch) {
+                            // One invalid alarm must not prevent other entries being re-armed.
+                            try {
+                                when (schedule(context, entry, store)) {
+                                    Mode.EXACT -> exact++
+                                    Mode.PERMISSION_REQUIRED -> blocked++
+                                }
+                            } catch (error: Exception) {
+                                failed++
+                                runCatching {
+                                    store.updateAlarmMode(
+                                        entry.id,
+                                        exact = false,
+                                        lastError = "Alarm re-arm failed: " + error.javaClass.simpleName,
+                                    )
+                                }
                             }
                         }
+                        after = batch.last()
                     }
-                    after = batch.last()
                 }
+            } finally {
+                // Report only nonzero findings. No polling, extra threads, identifiers,
+                // stream URLs or new long-lived state. Telemetry never blocks alarms.
+                fun emit(event: OnDeviceSelfTest.Event, count: Long) {
+                    if (count > 0) runCatching {
+                        OnDeviceSelfTest.observe(context.applicationContext, event, count)
+                    }
+                }
+                emit(OnDeviceSelfTest.Event.DVR_REARM_EXACT_COUNT, exact)
+                emit(OnDeviceSelfTest.Event.DVR_REARM_BLOCKED_COUNT, blocked)
+                emit(OnDeviceSelfTest.Event.DVR_REARM_FAILURE_COUNT, failed)
             }
+            // Only a fully successful pass is idempotent. A blocked or failed
+            // pass must stay retryable when permission is granted or the store
+            // becomes available again.
+            if (exact > 0 && blocked == 0L && failed == 0L) exactRearmDone.set(true)
+            return visited
         } finally {
-            // Report only nonzero findings. No polling, extra threads, identifiers,
-            // stream URLs or new long-lived state. Telemetry never blocks alarms.
-            fun emit(event: OnDeviceSelfTest.Event, count: Long) {
-                if (count > 0) runCatching {
-                    OnDeviceSelfTest.observe(context.applicationContext, event, count)
-                }
-            }
-            emit(OnDeviceSelfTest.Event.DVR_REARM_EXACT_COUNT, exact)
-            emit(OnDeviceSelfTest.Event.DVR_REARM_BLOCKED_COUNT, blocked)
-            emit(OnDeviceSelfTest.Event.DVR_REARM_FAILURE_COUNT, failed)
+            rearmInProgress.set(false)
         }
-        return visited
     }
 
     private fun alarmIntent(context: Context, id: String): PendingIntent {
@@ -236,6 +282,9 @@ class RecordingAlarmReceiver : BroadcastReceiver() {
             return
         }
 
+        // A denied notification grant hides the foreground notification; it
+        // does not prevent starting a foreground service or recording. The
+        // Android 35 CI RED came from skipping this dispatch on a denial.
         val serviceIntent = Intent(context, DvrRecordingService::class.java).apply {
             action = DvrRecordingService.ACTION_START
             putExtra(DvrRecordingService.EXTRA_ID, entry.id)
@@ -260,7 +309,12 @@ class RecordingAlarmReceiver : BroadcastReceiver() {
             // Dispatch is not acceptance: the foreground recorder acknowledges
             // STARTED and deletes source secrets after it actually starts.
         }.onFailure { error ->
-            failPending(context, entry, secrets, error.javaClass.simpleName)
+            // Bounded retry is reserved for a genuine start failure; a denied
+            // notification grant never reaches this path because dispatch is
+            // unconditional. If no retry can be armed, fail as before.
+            if (!RecordingScheduler.rescheduleFailedDispatch(context, entry)) {
+                failPending(context, entry, secrets, error.javaClass.simpleName)
+            }
         }
     }
 
