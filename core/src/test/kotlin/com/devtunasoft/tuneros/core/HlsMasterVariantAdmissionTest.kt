@@ -124,6 +124,16 @@ class HlsMasterVariantAdmissionTest {
         assertEquals(listOf("https://fixture.invalid/master.m3u8"), source.loadedUrls)
     }
 
+    @Test fun aVariantNamingAnUndeclaredExternalGroupIsRefused() {
+        val master = HlsMasterPlaylist(
+            variants = listOf(HlsVariant("external/live.m3u8", 9_000, audioGroup = "aud")),
+            externalAudioGroups = emptySet(),
+        )
+        val (result, source) = run(master)
+        assertEquals(HlsCaptureEngine.StopReason.UNSUPPORTED, result.stopReason)
+        assertEquals(listOf("https://fixture.invalid/master.m3u8"), source.loadedUrls)
+    }
+
     @Test fun anAdmissionRefusalNeverEchoesSyntheticVariantUriMaterial() {
         val marker = "VARIANT_CANARY"
         val master = HlsMasterPlaylist(

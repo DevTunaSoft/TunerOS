@@ -912,4 +912,32 @@ class HlsCaptureEngineTest {
         assertEquals(0, output.size())
         assertEquals(emptyList<String>(), source.copied.map { it.first })
     }
+
+    @Test fun encryptedFmp4InitializationFailsClosedBeforeWritingMedia() {
+        val url = "https://example.test/encinit.m3u8"
+        val source = FakeSource(
+            playlists = mapOf(
+                url to listOf(
+                    LoadedHlsPlaylist(
+                        url,
+                        HlsMediaPlaylist(
+                            mediaSequence = 1,
+                            targetDurationSeconds = 4,
+                            endList = true,
+                            segments = listOf(
+                                HlsSegment(1, "1.m4s", 4.0, null, false, "AES-128", "key.bin", "init.mp4"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            segmentBytes = mapOf("https://example.test/1.m4s" to byteArrayOf(9)),
+            keys = mapOf("https://example.test/key.bin" to ByteArray(16)),
+        )
+        val output = ByteArrayOutputStream()
+        val result = HlsCaptureEngine().record(url, output, 1_000, source, { false }, { 100 }, {})
+        assertEquals(HlsCaptureEngine.StopReason.UNSUPPORTED, result.stopReason)
+        assertTrue(result.detail.orEmpty().contains("Encrypted fMP4 initialization is not supported"))
+        assertEquals(0, output.size())
+    }
 }

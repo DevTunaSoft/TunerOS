@@ -112,10 +112,11 @@ class HlsCaptureEngine(
                     }
                     var variant: HlsVariant? = null
                     for (candidate in playlist.variants) {
-                        val hasExternalAudio = candidate.audioGroup != null &&
-                            candidate.audioGroup in playlist.externalAudioGroups
-                        val hasExternalVideo = candidate.videoGroup != null &&
-                            candidate.videoGroup in playlist.externalVideoGroups
+                        // A variant that names an external rendition group depends on a separate audio or video
+                        // track, which capture does not mux. Refuse it even when the group is not declared in the
+                        // master: an undeclared group is malformed, not a muxed variant.
+                        val hasExternalAudio = candidate.audioGroup != null
+                        val hasExternalVideo = candidate.videoGroup != null
                         if (hasExternalAudio || hasExternalVideo) continue
 
                         // BANDWIDTH is a positive decimal-integer (RFC 8216). A variant without one, or with a
@@ -235,7 +236,7 @@ class HlsCaptureEngine(
                                 "Encrypted HLS key format is not supported",
                             )
                         }
-                        if (keyed && segment.initializationMapUri != null) {
+                        if ((keyed || segment.keyFormat != null) && segment.initializationMapUri != null) {
                             return Result(
                                 totalBytes,
                                 lastSequence,
