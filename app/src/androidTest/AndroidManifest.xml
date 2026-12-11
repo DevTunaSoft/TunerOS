@@ -53,4 +53,8 @@
         android:name="com.devtunasoft.tuneros.qa62.Qa62Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-62 bounded timeshift segment lifecycle gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa63.Qa63Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-63 bounded GuideDoctor ranking gate" />
 </manifest>
