@@ -68,4 +68,8 @@
         android:name="com.devtunasoft.tuneros.qa67.Qa67Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA67" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa68.Qa68Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-68 bounded evidence gate" />
 </manifest>
