@@ -167,7 +167,9 @@ object DashManifest {
         for (set in periods[0].childElements("AdaptationSet")) {
             val contentType = set.attr("contentType")
             val mimeType = set.attr("mimeType") ?: set.childElements("Representation").firstOrNull()?.attr("mimeType")
-            val isVideo = contentType == "video" || mimeType?.startsWith("video/") == true
+            // A separate rendition must be refused even when it tries to look like video: an explicit non-video
+            // contentType wins over a video MIME type, and an explicit video contentType is required to admit.
+            val isVideo = contentType == "video" || (contentType == null && mimeType?.startsWith("video/") == true)
             if (!isVideo) return refuse("Separate audio or text renditions are not supported")
             videoSets += set
         }
