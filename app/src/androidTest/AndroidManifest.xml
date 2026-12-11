@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <instrumentation
-<<<<<<< HEAD
-        android:name="com.devtunasoft.tuneros.qa53.Qa53Instrumentation"
-        android:targetPackage="com.devtunasoft.tuneros"
-        android:label="QA53 bounded M3U metadata hygiene assertions" />
-    <instrumentation
         android:name="com.devtunasoft.tuneros.qa52.Qa52Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA52 bounded player reuse assertions" />
@@ -190,4 +185,10 @@
         android:name="com.devtunasoft.tuneros.qa50.Qa50Runner"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA50 bounded EPG admission assertions" />
+    <instrumentation
+<<<<<<< HEAD
+<<<<<<< HEAD
+        android:name="com.devtunasoft.tuneros.qa53.Qa53Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA53 bounded M3U metadata hygiene assertions" />
 </manifest>
