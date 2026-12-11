@@ -2,6 +2,7 @@ package com.devtunasoft.tuneros
 
 import com.devtunasoft.tuneros.core.BackupContents
 import com.devtunasoft.tuneros.core.ParentalPolicy
+import com.devtunasoft.tuneros.core.SeriesRule
 import com.devtunasoft.tuneros.core.SeriesRules
 import com.devtunasoft.tuneros.core.TunerBackup
 import java.io.ByteArrayOutputStream
@@ -34,26 +35,57 @@ internal class BackupRestore(
      * [contents].
      */
     fun apply(contents: BackupContents) {
-        // The whole file is checked before any store changes, so a refused backup leaves every store as it was.
-        // In particular, a rule list the series store cannot hold must fail instead of being silently truncated,
-        // and a duplicate id must fail instead of overwriting an existing rule.
-        check(contents.seriesRules.size <= SeriesRules.MAX_RULES) { "the backup holds too many series rules" }
-        check(contents.seriesRules.map { it.id }.toSet().size == contents.seriesRules.size) {
-            "the backup holds a duplicate series rule"
-        }
+        // A backup may hold up to TunerBackup.MAX_RECORDS rules, but the planner accepts only SeriesRules.MAX_RULES.
+        // Check the whole rule list before any write: a refusal must leave every store as it was.
+        val refusal = ruleRefusal(contents.seriesRules)
+        if (refusal != null) throw IllegalStateException(refusal)
+        // Both restriction sets go in one preference write: a partial write would leave one set from the backup
+        // and one from before it, silently dropping the other half of the restriction data.
         val restricted = ParentalPolicy.normalizeAll(contents.restrictedGroups)
         val channels = ParentalPolicy.normalizeAll(contents.restrictedChannels)
         check(favorites.save(contents.favorites)) { "the favorites could not be saved" }
         check(mappings.save(contents.guideMappings)) { "the guide mappings could not be saved" }
-        val now = nowEpochSeconds()
-        for (rule in series.all()) series.remove(rule)
-        for (rule in contents.seriesRules) check(series.add(rule, now)) { "a series rule could not be saved" }
-        // Both restriction sets go in one preference write: a partial write would leave one set from the backup
-        // and one from before it, silently dropping the other half of the restriction data.
+        replaceSeriesRules(contents.seriesRules, nowEpochSeconds())
         restrictions.replaceRestrictions(restricted, channels)
     }
 
+    /**
+     * The caller-side bounded replacement policy. When the store gains its own transactional replaceAll, this body can
+     * become a single call to it and keep the same fixed refusal reason.
+     */
+    private fun ruleRefusal(rules: List<SeriesRule>): String? {
+        if (rules.size > SeriesRules.MAX_RULES) return TOO_MANY_RULES
+        val ids = HashSet<String>(rules.size)
+        for (rule in rules) if (!ids.add(rule.id)) return DUPLICATE_RULE
+        return null
+    }
+
+    /** Replaces the stored rules, restoring the previous list if any write or the final check fails. */
+    private fun replaceSeriesRules(rules: List<SeriesRule>, now: Long) {
+        val previous = series.all()
+        for (rule in previous) series.remove(rule)
+        for (rule in rules) {
+            if (series.add(rule, now)) continue
+            restoreSeriesRules(previous, now)
+            throw IllegalStateException(RULES_NOT_SAVED)
+        }
+        if (series.all().toSet() != rules.toSet()) {
+            restoreSeriesRules(previous, now)
+            throw IllegalStateException(RULES_NOT_SAVED)
+        }
+    }
+
+    private fun restoreSeriesRules(previous: List<SeriesRule>, now: Long) {
+        for (rule in series.all()) series.remove(rule)
+        for (rule in previous) series.add(rule, now)
+    }
+
     companion object {
+        /** Fixed refusal reasons: no rule value is ever repeated into a diagnostic. */
+        private const val TOO_MANY_RULES = "the backup holds too many series rules"
+        private const val DUPLICATE_RULE = "the backup holds a duplicate series rule"
+        private const val RULES_NOT_SAVED = "the series rules could not be saved"
+
         /**
          * Reads at most one byte more than the backup limit, so an oversized file is refused without being read to its end.
          */
