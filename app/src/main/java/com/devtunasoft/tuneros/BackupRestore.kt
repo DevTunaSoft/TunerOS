@@ -39,14 +39,14 @@ internal class BackupRestore(
         // Check the whole rule list before any write: a refusal must leave every store as it was.
         val refusal = ruleRefusal(contents.seriesRules)
         if (refusal != null) throw IllegalStateException(refusal)
-        // The restricted groups are checked before any store changes, so a refused backup leaves every store as it was.
+        // Both restriction sets go in one preference write: a partial write would leave one set from the backup
+        // and one from before it, silently dropping the other half of the restriction data.
         val restricted = ParentalPolicy.normalizeAll(contents.restrictedGroups)
         val channels = ParentalPolicy.normalizeAll(contents.restrictedChannels)
         check(favorites.save(contents.favorites)) { "the favorites could not be saved" }
         check(mappings.save(contents.guideMappings)) { "the guide mappings could not be saved" }
         replaceSeriesRules(contents.seriesRules, nowEpochSeconds())
-        restrictions.replaceRestrictedGroups(restricted)
-        restrictions.replaceRestrictedChannels(channels)
+        restrictions.replaceRestrictions(restricted, channels)
     }
 
     /**
