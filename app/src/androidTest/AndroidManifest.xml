@@ -25,4 +25,8 @@
         android:name="com.devtunasoft.tuneros.qa55.Qa55Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA55 bounded XMLTV token admission gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa56.Qa56Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA56 bounded display-number mapping gate" />
 </manifest>
