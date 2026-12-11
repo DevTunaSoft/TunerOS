@@ -37,4 +37,8 @@
         android:name="com.devtunasoft.tuneros.qa58.Qa58Instrumentation"
         android:label="QA-58 bounded resume-position persistence gate"
         android:targetPackage="com.devtunasoft.tuneros" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa59.Qa59Instrumentation"
+        android:label="QA-59 bounded DASH listed-live verdict gate"
+        android:targetPackage="com.devtunasoft.tuneros" />
 </manifest>
