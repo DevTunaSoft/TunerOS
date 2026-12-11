@@ -108,4 +108,8 @@
         android:name="com.devtunasoft.tuneros.Qa07Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-07 scratch PIN and bounded-list checks" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa08.Qa08Instrumentation"
+        android:label="QA08 bounded DVR overlap and series-rule assertions"
+        android:targetPackage="com.devtunasoft.tuneros" />
 </manifest>
