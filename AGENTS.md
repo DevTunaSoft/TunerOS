@@ -2,6 +2,19 @@
 
 This is a project-level instruction file. Its authority supplements, and does not replace or weaken, `CLAUDE.md`, the existing engineering book, the privacy rules, CI requirements, and the product's low-resource design.
 
+## Owner directive — accelerated completion and release readiness
+
+**Primary objective: FINISH TUNEROS as soon as safely and sustainably possible.** This is an execution priority, not a fixed release deadline or an instruction to weaken acceptance criteria. Existing product scope, engineering standards, security protections and verified-merge requirements remain in force. This section takes precedence over older task-priority and worker-utilization guidance where they conflict.
+
+- Reconcile the approved requirements against current main, open PRs, the work ledger and exact-commit CI. Identify the critical path to a feature-complete, stable, production-ready application; prioritize restoring a healthy main before further conflicting merges.
+- Use Hermes Kanban to coordinate up to eight concurrent subagents plus the orchestrator, scaling to available resources and genuinely independent work. Dispatch the next legitimate task immediately, remove avoidable blockers, and parallelize implementation, QA and release preparation. Do not manufacture work to meet a worker minimum.
+- Prioritize completion and actual runtime integration of Android TV/mobile usability, Classic Cable guide and remote navigation, IPTV playback, selectable-audio multiview, DVR/EPG/timeshift, data protection, resource efficiency, and release packaging. Preserve the approved scope and explicitly deferred features.
+- Focus testing on required acceptance gates, real defects, integration risks and missing meaningful coverage. Do not add redundant tests, repeat unchanged audits, perform speculative refactoring, or expand orchestration infrastructure merely to stay busy while essential functionality remains unfinished.
+- Independently review changes, run required checks on the exact merge candidate, create regular non-draft PRs, automatically merge verified work when permitted, and verify resulting main. Reconcile stale PRs rather than blindly merging them. Correct or safely revert integration regressions before resuming conflicting merges. Never bypass branch protections or weaken tests.
+- Progress through evidence-based milestones: healthy integrated build; feature-complete usable beta; performance, reliability and compatibility acceptance; signed release candidate; production release. Do not claim completion until all approved release gates are satisfied; mark unavailable physical-device or provider evidence explicitly UNVERIFIED or BLOCKED.
+- Every two hours, report evidence-based completion estimates with their basis, milestone status, remaining requirements, actual merged work, main CI health, critical-path blockers, worker activity and a realistic rolling release forecast. Distinguish estimates from verified completion.
+- Refresh this owner directive from the authoritative main branch during normal supervision and before assigning new work; apply it to active and future sessions without discarding unfinished work. Continue independently under existing authorization, with no artificial task quotas, unnecessary permission requests, or fixed deadline.
+
 ## First action: mandatory full takeover reading
 
 Before changing any product code, every new orchestrator/agent must read **the complete contents** of these files, in this order, chunking large documents by headings or line ranges until the end of each file. Merely listing, previewing, searching, skimming, or summarizing a document does **not** satisfy the reading requirement.
