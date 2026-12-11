@@ -8,6 +8,52 @@ $cacheRoot = Join-Path $env:LOCALAPPDATA 'TunerOS\tools'
 $installation = Join-Path $cacheRoot "gradle-$version"
 $gradleBat = Join-Path $installation 'bin\gradle.bat'
 
+# Resolve a usable Java installation (prefer JAVA_HOME, then common Windows locations).
+if (-not (Get-Command java -ErrorAction SilentlyContinue)) {
+    $javaCandidates = @()
+    if ($env:JAVA_HOME) { $javaCandidates += (Join-Path $env:JAVA_HOME 'bin') }
+    foreach ($root in @('C:\Program Files\Eclipse Adoptium','C:\Program Files\Java','C:\Program Files\Microsoft')) {
+        if (Test-Path $root) {
+            Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                $javaCandidates += (Join-Path $_.FullName 'bin')
+                Get-ChildItem -Path $_.FullName -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                    $javaCandidates += (Join-Path $_.FullName 'bin')
+                }
+            }
+        }
+    }
+    foreach ($c in $javaCandidates) {
+        if (Test-Path (Join-Path $c 'java.exe')) {
+            $env:JAVA_HOME = (Split-Path -Parent $c)
+            $env:PATH = "$c;$env:PATH"
+            break
+        }
+    }
+}
+
+# Resolve Android SDK location for the :app module.
+if (-not $env:ANDROID_HOME -or -not (Test-Path $env:ANDROID_HOME)) {
+    $sdkCandidates = @(
+        (Join-Path $env:LOCALAPPDATA 'Android\Sdk'),
+        'C:\Android\Sdk',
+        'C:\Android'
+    )
+    foreach ($c in $sdkCandidates) {
+        if ($c -and (Test-Path $c) -and (Test-Path (Join-Path $c 'platforms'))) {
+            $env:ANDROID_HOME = $c
+            break
+        }
+    }
+    if (-not $env:ANDROID_HOME) {
+        foreach ($u in (Get-ChildItem -Path 'C:\Users' -Directory -ErrorAction SilentlyContinue)) {
+            $cand = Join-Path $u.FullName 'Android\Sdk'
+            if (Test-Path $cand) { if (Test-Path (Join-Path $cand 'platforms')) { $env:ANDROID_HOME = $cand; break } }
+            $cand2 = Join-Path $u.FullName 'Android'
+            if (-not $env:ANDROID_HOME -and (Test-Path $cand2) -and (Test-Path (Join-Path $cand2 'platforms'))) { $env:ANDROID_HOME = $cand2 }
+        }
+    }
+}
+
 if (-not (Get-Command java -ErrorAction SilentlyContinue)) {
     throw 'Java is missing. Install JDK 17 before building TunerOS.'
 }
