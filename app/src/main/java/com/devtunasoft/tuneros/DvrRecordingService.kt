@@ -19,6 +19,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /** Capture results use the shared outcome so finalization obeys one testable policy. */
@@ -41,6 +42,22 @@ internal class DvrServiceTeardownGate {
      * worker must not remove the newer recording's foreground notification or stop its service.
      */
     fun releaseIfOwner(startId: Int): Boolean = ownerStartId.compareAndSet(startId, 0)
+}
+
+internal class DvrCancellationEpoch {
+    private val currentEpoch = AtomicLong(0)
+    private val lastCancelledEpoch = AtomicLong(0)
+
+    /** Open a fresh, uncancelled epoch for a newly admitted recording. */
+    fun beginRecording(): Long = currentEpoch.incrementAndGet()
+
+    /** Mark the currently active recording (if any) as cancelled. */
+    fun cancelActive() {
+        lastCancelledEpoch.updateAndGet { maxOf(it, currentEpoch.get()) }
+    }
+
+    /** True when a STOP was issued for this recording, regardless of later STARTs. */
+    fun isCancelled(token: Long): Boolean = token > 0 && lastCancelledEpoch.get() >= token
 }
 
 /**
@@ -71,6 +88,7 @@ class DvrRecordingService : Service() {
 
     private val worker = Executors.newSingleThreadExecutor()
     private val cancelled = AtomicBoolean(false)
+    private val cancellationEpoch = DvrCancellationEpoch()
     private val activeRecordingId = AtomicReference<String?>(null)
     private val teardownGate = DvrServiceTeardownGate()
     private val connections = AbortableSlot<HttpURLConnection> { it.disconnect() }
@@ -94,6 +112,7 @@ class DvrRecordingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                cancellationEpoch.cancelActive()
                 cancelled.set(true)
                 connections.abortCurrent()
                 if (activeRecordingId.get() == null) stopSelf(startId)
@@ -145,6 +164,7 @@ class DvrRecordingService : Service() {
 
         val endEpochSeconds = intent.getLongExtra(EXTRA_END_EPOCH_SECONDS, Long.MAX_VALUE)
         cancelled.set(false)
+        val recordingEpoch = cancellationEpoch.beginRecording()
         connections.reset()
         if (!catalog.tryInsertStart(id, title, channelId, nowSeconds())) {
             if (scheduleKey != null) {
@@ -211,7 +231,7 @@ class DvrRecordingService : Service() {
                         applicationContext, OnDeviceSelfTest.Event.RECORDING_STARTED,
                     )
                 }
-                capture(id, url, endEpochSeconds, userAgent, referer)
+                capture(id, url, endEpochSeconds, userAgent, referer, recordingEpoch)
             } finally {
                 activeRecordingId.set(null)
                 if (teardownGate.releaseIfOwner(startId)) {
@@ -251,6 +271,7 @@ class DvrRecordingService : Service() {
         endEpochSeconds: Long,
         userAgent: String?,
         referer: String?,
+        recordingEpoch: Long,
     ) {
         val safeId = id.replace(Regex("[^A-Za-z0-9._-]"), "_").take(96)
         var sink: RecordingSink? = null
@@ -296,10 +317,10 @@ class DvrRecordingService : Service() {
                     }
                 }
             }
-            applyOutcome(id, sink, outcome)
+            applyOutcome(id, sink, outcome, recordingEpoch)
         } catch (error: Exception) {
             val bytes = sink?.bytesWritten ?: 0L
-            val wasCancelled = cancelled.get()
+            val wasCancelled = cancelled.get() || cancellationEpoch.isCancelled(recordingEpoch)
             val fault = StorageFaultPolicy.classify(error, wasCancelled)
             val terminal = StorageCatalogPolicy.decide(fault, bytes, wasCancelled)
             catalog.finish(
@@ -494,10 +515,11 @@ class DvrRecordingService : Service() {
         id: String,
         sink: RecordingSink,
         requested: CaptureOutcome,
+        recordingEpoch: Long,
     ) {
         // Read cancellation once, at the moment of finalization: STOP or onDestroy after the
         // copy loop must not allow a partial capture to be promoted to COMPLETED.
-        val cancelledNow = cancelled.get()
+        val cancelledNow = cancelled.get() || cancellationEpoch.isCancelled(recordingEpoch)
         val decision = RecordingOutcomePolicy.settle(requested, cancelledNow, sink.bytesWritten)
         if (decision.finalize) {
             val finalizedLocation = sink.finalizeRecording()
@@ -635,6 +657,7 @@ class DvrRecordingService : Service() {
     }.getOrDefault(".ts")
 
     override fun onDestroy() {
+        cancellationEpoch.cancelActive()
         cancelled.set(true)
         connections.abortCurrent()
         // A cancelled recording may still be unwinding its stream and persisting
