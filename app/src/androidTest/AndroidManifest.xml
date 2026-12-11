@@ -13,4 +13,8 @@
         android:name="com.devtunasoft.tuneros.qa53.Qa53Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA53 bounded M3U metadata hygiene assertions" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa52.Qa52Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA52 bounded player reuse assertions" />
 </manifest>
