@@ -33,4 +33,8 @@
         android:name="com.devtunasoft.tuneros.qa57.Qa57Instrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA57 bounded library-label composition gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa58.Qa58Instrumentation"
+        android:label="QA-58 bounded resume-position persistence gate"
+        android:targetPackage="com.devtunasoft.tuneros" />
 </manifest>
