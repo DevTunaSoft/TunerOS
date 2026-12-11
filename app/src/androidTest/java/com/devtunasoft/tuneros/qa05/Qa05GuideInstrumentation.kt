@@ -18,7 +18,12 @@ import android.util.Log
  * Run with: adb shell am instrument -w com.devtunasoft.tuneros.test/com.devtunasoft.tuneros.qa05.Qa05GuideInstrumentation
  */
 class Qa05GuideInstrumentation : Instrumentation() {
-    override fun onRun(arguments: Bundle) {
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        Thread({ runChecks() }, "qa05-guide-runner").start()
+    }
+
+    private fun runChecks() {
         val results = Qa05GuideAssertions.runAll()
         val failures = results.count { !it.passed }
         val report = buildString {
