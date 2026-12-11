@@ -120,4 +120,8 @@
         android:name="com.devtunasoft.tuneros.Qa10EventLogInstrumentation"
         android:targetPackage="com.devtunasoft.tuneros"
         android:label="QA-10 event-log aggregation gate" />
+    <instrumentation
+        android:name="com.devtunasoft.tuneros.qa11.Qa11Instrumentation"
+        android:targetPackage="com.devtunasoft.tuneros"
+        android:label="QA-11 guide-state backup gate" />
 </manifest>
