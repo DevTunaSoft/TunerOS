@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  TunerOS notification small icon (legacy drawable kept for
+  DvrRecordingService.setSmallIcon(R.drawable.tuneros_icon)).
+  NOT the launcher icon any more: launcher uses @mipmap/ic_launcher
+  (adaptive icon on API 26+, raster fallback below). This vector keeps
+  the legacy navy/blue TV identity so notification rendering on
+  pre-adaptive paths is unchanged. Monochrome-friendly flat shapes.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="96dp" android:height="96dp"
     android:viewportWidth="96" android:viewportHeight="96">
-    <path android:fillColor="#1767D3" android:pathData="M4,4h88v88h-88z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M14,20h68v50h-68z"/>
-    <path android:fillColor="#10233D" android:pathData="M19,25h58v40h-58z"/>
-    <path android:fillColor="#37C8FF" android:pathData="M27,34h42v6h-42z M27,46h29v5h-29z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M34,76h28v5h-28z"/>
+    <path android:fillColor="#1767D3" android:pathData="M8,8a6,6 0,0 1,6 -6h68a6,6 0,0 1,6 6v58a6,6 0,0 1,-6 6H14a6,6 0,0 1,-6 -6z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M14,14h68a6,6 0,0 1,6 6v46a6,6 0,0 1,-6 6H14a6,6 0,0 1,-6 -6V20a6,6 0,0 1,6 -6z"/>
+    <path android:fillColor="#10233D" android:pathData="M19,19h58a5,5 0,0 1,5 5v37a5,5 0,0 1,-5 5H19a5,5 0,0 1,-5 -5V24a5,5 0,0 1,5 -5z"/>
+    <path android:fillColor="#37C8FF" android:pathData="M42,32l20,10.5L42,53z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M34,76h28a2,2 0,0 1,2 2v4a2,2 0,0 1,-2 2H34a2,2 0,0 1,-2 -2v-4a2,2 0,0 1,2 -2z"/>
+    <path android:fillColor="#1767D3" android:pathData="M45,72h6v4h-6z"/>
 </vector>
