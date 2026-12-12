@@ -42,11 +42,19 @@ internal class RecordingCatalog(
                     failure_reason TEXT
                 )""".trimIndent(),
             )
+            // The shipped v1 shape is unverifiable from this repo's history
+            // (RecordingCatalog.kt first appears already at DB v3), so a v1
+            // table may legitimately lack file_path (and, defensively, the
+            // other nullable tail columns). Probe the source columns and
+            // select NULL for any absent one instead of crashing the open.
+            val sourceColumns = existingColumns(db, "recordings")
+            fun selectExpr(column: String): String =
+                if (column in sourceColumns) column else "NULL AS $column"
             db.execSQL(
                 """INSERT INTO recordings_v2(
                     id,title,channel_id,state,started_epoch,stopped_epoch,bytes_written,file_path,failure_reason
                 ) SELECT
-                    id,title,channel_id,state,started_epoch,stopped_epoch,bytes_written,file_path,failure_reason
+                    id,title,channel_id,state,started_epoch,stopped_epoch,bytes_written,${selectExpr("file_path")},${selectExpr("failure_reason")}
                 FROM recordings""".trimIndent(),
             )
             db.execSQL("DROP TABLE recordings")
@@ -58,6 +66,17 @@ internal class RecordingCatalog(
                 "ALTER TABLE recordings ADD COLUMN protected INTEGER NOT NULL DEFAULT 0",
             )
         }
+    }
+
+    /** Column names declared by [table]; empty when the table is absent. */
+    private fun existingColumns(db: SQLiteDatabase, table: String): Set<String> {
+        val names = HashSet<String>()
+        db.rawQuery("SELECT name FROM pragma_table_info(?)", arrayOf(table)).use { cursor ->
+            while (cursor.moveToNext()) {
+                names += cursor.getString(0)
+            }
+        }
+        return names
     }
 
     private fun createSchema(db: SQLiteDatabase) {
