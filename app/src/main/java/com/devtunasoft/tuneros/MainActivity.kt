@@ -59,6 +59,8 @@ import com.devtunasoft.tuneros.core.GuideProgram
 import com.devtunasoft.tuneros.core.SeriesRules
 import com.devtunasoft.tuneros.core.SourceDownloader
 import com.devtunasoft.tuneros.core.SourceRecoveryPolicy
+import com.devtunasoft.tuneros.core.SourceSnapshotCodec
+import com.devtunasoft.tuneros.core.TeeCaptureInputStream
 import com.devtunasoft.tuneros.core.StreamDoctor
 import com.devtunasoft.tuneros.core.PlayerReusePolicy
 import com.devtunasoft.tuneros.core.PlaylistParser
@@ -130,6 +132,9 @@ class MainActivity : Activity() {
     private val guideEpoch = AtomicInteger()
     private val uiHandler = Handler(Looper.getMainLooper())
     private val secureSources by lazy { SecureSourceStore(this) }
+    // Last-good validated playlist/guide bytes, encrypted at rest. Written on the existing
+    // worker only after a validated import; read only as a cold-start fallback.
+    private val sourceSnapshots by lazy { SourceSnapshotStore(this) }
     private val recordingDestinations by lazy { RecordingDestinationStore(this) }
     private val recordingTreeRequestCode = 1701
     private val backupExportRequestCode = 1702
@@ -492,6 +497,10 @@ class MainActivity : Activity() {
                         // Rebuild transient guide/channel state after process death
                         // using saved encrypted source references. No large Bundle
                         // and no separate worker. A user-initiated import wins.
+                        // When the recovery download itself fails (offline cold start),
+                        // the persisted last-good snapshot stands in. Recovery-QA
+                        // launches stay on the URL path so CI still proves the reload.
+                        val snapshotFallback = qaRecoveryMode() == null
                         if (playlist != null && SourceRecoveryPolicy.shouldRestore(
                                 savedUrl = playlist,
                                 displayedUrl = playlistUrl.text.toString(),
@@ -499,7 +508,15 @@ class MainActivity : Activity() {
                                 hasActiveImport = playlistEpoch.get() != 0,
                             )
                         ) {
-                            importPlaylist(playlist, saveOnSuccess = false)
+                            importPlaylist(
+                                playlist,
+                                saveOnSuccess = false,
+                                onFailureRestore = if (snapshotFallback) {
+                                    { restorePlaylistSnapshotIfAvailable() }
+                                } else {
+                                    null
+                                },
+                            )
                         }
                         if (epg != null && SourceRecoveryPolicy.shouldRestore(
                                 savedUrl = epg,
@@ -508,7 +525,15 @@ class MainActivity : Activity() {
                                 hasActiveImport = guideEpoch.get() != 0,
                             )
                         ) {
-                            importGuide(epg, saveOnSuccess = false)
+                            importGuide(
+                                epg,
+                                saveOnSuccess = false,
+                                onFailureRestore = if (snapshotFallback) {
+                                    { restoreGuideSnapshotIfAvailable() }
+                                } else {
+                                    null
+                                },
+                            )
                         }
                     }
                 }
@@ -1315,14 +1340,20 @@ class MainActivity : Activity() {
 
     private fun loadPlaylist() = importPlaylist(playlistUrl.text.toString().trim(), true)
 
-    private fun importPlaylist(url: String, saveOnSuccess: Boolean) {
+    private fun importPlaylist(url: String, saveOnSuccess: Boolean, onFailureRestore: (() -> Unit)? = null) {
         if (!isHttpUrl(url)) { showStatus("Enter a valid HTTP or HTTPS playlist URL"); return }
         val epoch = playlistEpoch.incrementAndGet()
         val startedAtMs = SystemClock.elapsedRealtime()
         showStatus("Importing channels…")
         worker.execute {
+            // Capture the exact validated bytes on this same streaming pass so a successful
+            // import can persist a last-good snapshot without a second download or parse.
+            // The cap matches the download cap; exceeding it only skips the snapshot.
+            var capture: TeeCaptureInputStream? = null
             val result = runCatching {
-                downloader.open(url, 16L * 1024 * 1024).bufferedReader().use {
+                downloader.open(url, 16L * 1024 * 1024).let { raw ->
+                    TeeCaptureInputStream(raw, 16L * 1024 * 1024).also { capture = it }
+                }.bufferedReader().use {
                     PlaylistParser.parseReport(it).also { parsed ->
                         require(parsed.channels.isNotEmpty()) { "Playlist contains no channels" }
                     }
@@ -1336,6 +1367,19 @@ class MainActivity : Activity() {
                 (!saveOnSuccess || runCatching {
                     secureSources.save("playlist", url)
                 }.getOrDefault(false))
+            val cap = capture
+            if (SourceRecoveryPolicy.mayPersistSnapshot(
+                    result.isSuccess, epoch, playlistEpoch.get(),
+                    cap?.size ?: 0L, cap?.complete ?: false,
+                )
+            ) {
+                // saveOnSuccess=false imports (startup recovery, QA) also refresh the
+                // snapshot: the bytes were validated either way, and recovery must never
+                // leave a stale snapshot behind a fresher validated playlist.
+                runCatching {
+                    cap?.bytes()?.let { sourceSnapshots.save(SourceSnapshotCodec.KIND_PLAYLIST, it) }
+                }
+            }
             runOnUiThread {
                 if (epoch != playlistEpoch.get() || isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess {
@@ -1362,7 +1406,14 @@ class MainActivity : Activity() {
                     observe(OnDeviceSelfTest.Event.PLAYLIST_IMPORT_MILLIS,
                         SystemClock.elapsedRealtime() - startedAtMs)
                     qaPlaylistFailure = it.javaClass.simpleName
-                    showStatus("Playlist import failed: ${it.javaClass.simpleName}")
+                    // A failed startup-recovery download (offline cold start) falls back
+                    // to the persisted last-good snapshot. User imports and superseded
+                    // epochs never reach the callback; see restoreSnapshotIfAvailable.
+                    if (onFailureRestore != null && epoch == playlistEpoch.get()) {
+                        onFailureRestore.invoke()
+                    } else {
+                        showStatus("Playlist import failed: ${it.javaClass.simpleName}")
+                    }
                 }
             }
         }
@@ -1370,14 +1421,17 @@ class MainActivity : Activity() {
 
     private fun loadGuide() = importGuide(guideUrl.text.toString().trim(), true)
 
-    private fun importGuide(url: String, saveOnSuccess: Boolean) {
+    private fun importGuide(url: String, saveOnSuccess: Boolean, onFailureRestore: (() -> Unit)? = null) {
         if (!isHttpUrl(url)) { showStatus("Enter a valid HTTP or HTTPS XMLTV URL"); return }
         val epoch = guideEpoch.incrementAndGet()
         val startedAtMs = SystemClock.elapsedRealtime()
         showStatus("Importing guide…")
         worker.execute {
+            var capture: TeeCaptureInputStream? = null
             val result = runCatching {
-                downloader.open(url, 64L * 1024 * 1024).use {
+                downloader.open(url, 64L * 1024 * 1024).let { raw ->
+                    TeeCaptureInputStream(raw, 64L * 1024 * 1024).also { capture = it }
+                }.use {
                     GuideParser.parse(it, includeDescriptions = false)
                 }.also { parsed ->
                     require(parsed.programs.isNotEmpty()) { "Guide contains no programmes" }
@@ -1390,6 +1444,16 @@ class MainActivity : Activity() {
                 (!saveOnSuccess || runCatching {
                     secureSources.save("guide", url)
                 }.getOrDefault(false))
+            val cap = capture
+            if (SourceRecoveryPolicy.mayPersistSnapshot(
+                    result.isSuccess, epoch, guideEpoch.get(),
+                    cap?.size ?: 0L, cap?.complete ?: false,
+                )
+            ) {
+                runCatching {
+                    cap?.bytes()?.let { sourceSnapshots.save(SourceSnapshotCodec.KIND_GUIDE, it) }
+                }
+            }
             runOnUiThread {
                 if (epoch != guideEpoch.get() || isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess {
@@ -1411,7 +1475,112 @@ class MainActivity : Activity() {
                     observe(OnDeviceSelfTest.Event.GUIDE_IMPORT_MILLIS,
                         SystemClock.elapsedRealtime() - startedAtMs)
                     qaGuideFailure = it.javaClass.simpleName
-                    showStatus("Guide import failed: ${it.javaClass.simpleName}")
+                    if (onFailureRestore != null && epoch == guideEpoch.get()) {
+                        onFailureRestore.invoke()
+                    } else {
+                        showStatus("Guide import failed: ${it.javaClass.simpleName}")
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Cold-start fallback: re-parse the persisted last-good playlist snapshot on the worker
+     * and commit it only when nothing fresher has loaded and no user import is running.
+     * Runs entirely off the UI thread; the status line says only that a saved copy was used
+     * (never a URL, count of secrets, or file detail).
+     */
+    private fun restorePlaylistSnapshotIfAvailable() {
+        worker.execute {
+            val loaded = runCatching { sourceSnapshots.load(SourceSnapshotCodec.KIND_PLAYLIST) }.getOrNull()
+            if (loaded == null) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        showStatus("Playlist import failed; no saved copy available")
+                    }
+                }
+                return@execute
+            }
+            val parsed = runCatching {
+                java.io.ByteArrayInputStream(loaded.plaintext).bufferedReader().use { reader ->
+                    PlaylistParser.parseReport(reader).also { report ->
+                        require(report.channels.isNotEmpty()) { "Snapshot contains no channels" }
+                    }
+                }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when {
+                    !SourceRecoveryPolicy.shouldRestoreSnapshot(
+                        hasSnapshot = parsed.isSuccess,
+                        hasLoadedData = channels.isNotEmpty(),
+                        hasActiveImport = playlistEpoch.get() != 0,
+                    ) -> showStatus("Playlist import failed; saved copy could not be used")
+                    else -> {
+                        val report = parsed.getOrThrow()
+                        channels = report.channels
+                        if (guideMappings.isNotEmpty()) {
+                            val liveKeys = channels.mapTo(HashSet(channels.size)) { it.storageKey }
+                            val pruned = GuideMappingStore.retain(guideMappings, liveKeys)
+                            if (pruned !== guideMappings && guideMappingStore.save(pruned)) {
+                                guideMappings = pruned
+                            }
+                        }
+                        applyPendingFocusAnchor()
+                        showStatus("Offline: loaded ${report.channels.size} saved channels")
+                        renderChannels()
+                        scheduleSelfTests()
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Cold-start fallback for the guide: re-parse the persisted last-good XMLTV snapshot on
+     * the worker and commit it only when nothing fresher has loaded and no user import is
+     * running. Quality warnings from the original import are not replayed; the status line
+     * only says a saved copy was used.
+     */
+    private fun restoreGuideSnapshotIfAvailable() {
+        worker.execute {
+            val loaded = runCatching { sourceSnapshots.load(SourceSnapshotCodec.KIND_GUIDE) }.getOrNull()
+            if (loaded == null) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        showStatus("Guide import failed; no saved copy available")
+                    }
+                }
+                return@execute
+            }
+            val parsed = runCatching {
+                java.io.ByteArrayInputStream(loaded.plaintext).use { input ->
+                    GuideParser.parse(input, includeDescriptions = false)
+                }.also { snapshot ->
+                    require(snapshot.programs.isNotEmpty()) { "Snapshot contains no programmes" }
+                    snapshot.prepareIndex()
+                }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when {
+                    !SourceRecoveryPolicy.shouldRestoreSnapshot(
+                        hasSnapshot = parsed.isSuccess,
+                        hasLoadedData = guide != null,
+                        hasActiveImport = guideEpoch.get() != 0,
+                    ) -> showStatus("Guide import failed; saved copy could not be used")
+                    else -> {
+                        val snapshot = parsed.getOrThrow()
+                        guide = snapshot
+                        applyPendingFocusAnchor()
+                        setSourcesVisible(false)
+                        syncGuideClock()
+                        showStatus("Offline: loaded saved guide (${snapshot.programs.size} programs)")
+                        renderChannels()
+                        evaluateSeriesRules(snapshot)
+                        scheduleSelfTests()
+                    }
                 }
             }
         }
