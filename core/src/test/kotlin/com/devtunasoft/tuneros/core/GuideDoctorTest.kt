@@ -266,5 +266,135 @@ class GuideDoctorTest {
         val text = GuideDoctor.summaryText(GuideDoctor.diagnose(emptyList(), emptyMap(), empty, 0L), emptyList(), 0L)
         assertTrue(text.contains("guide ends: no programmes"), text)
         assertFalse(text.contains("guide warnings:"), text)
+        assertFalse(text.contains("timezone:"), text)
+    }
+
+    @Test fun theDiagnosisCarriesTheOffsetLessCountAndAssumedZone() {
+        val guide = GuideSnapshot(
+            programs = listOf(GuideProgram("g1", "Show", 0L, 3600L)),
+            channelNames = mapOf("g1" to "One"),
+            warnings = listOf("12 programmes lacked timezone: assumed UTC"),
+        )
+        val diagnosis = GuideDoctor.diagnose(emptyList(), emptyMap(), guide, now)
+        assertEquals(12, diagnosis.programmesWithoutTimezone)
+        assertEquals("UTC", diagnosis.assumedTimezone)
+        assertEquals(
+            "12 programmes lacked timezone: assumed UTC",
+            GuideDoctor.timezoneWarning(diagnosis),
+        )
+    }
+
+    @Test fun theDiagnosisCarriesANonUtcFallbackZoneFromTheParserWarning() {
+        val guide = GuideSnapshot(
+            programs = listOf(GuideProgram("g1", "Show", 0L, 3600L)),
+            channelNames = mapOf("g1" to "One"),
+            warnings = listOf("7 programmes lacked timezone: assumed +05:30"),
+        )
+        val diagnosis = GuideDoctor.diagnose(emptyList(), emptyMap(), guide, now)
+        assertEquals(7, diagnosis.programmesWithoutTimezone)
+        assertEquals("+05:30", diagnosis.assumedTimezone)
+        assertEquals(
+            "7 programmes lacked timezone: assumed +05:30",
+            GuideDoctor.timezoneWarning(diagnosis),
+        )
+    }
+
+    @Test fun noOffsetLessWarningMeansNoTimezoneWarning() {
+        val guide = guideWith("g1", names = mapOf("g1" to "One"))
+        val diagnosis = GuideDoctor.diagnose(emptyList(), emptyMap(), guide, now)
+        assertEquals(0, diagnosis.programmesWithoutTimezone)
+        assertNull(diagnosis.assumedTimezone)
+        assertNull(GuideDoctor.timezoneWarning(diagnosis))
+    }
+
+    @Test fun aHostileOrMalformedTimezoneWarningIsNotCarriedIntoTheDiagnosis() {
+        // Only the parser's exact fixed template is trusted; anything else is dropped, never echoed.
+        for (warning in listOf(
+            "12 programmes lacked timezone: assumed UTC; token=SYNTHETIC-CRED-abc123",
+            "12 programmes lacked timezone: assumed https://provider.example/feed",
+            "many programmes lacked timezone: assumed UTC",
+            "12 programmes lacked timezone: assumed UTC extra",
+        )) {
+            val guide = GuideSnapshot(
+                programs = listOf(GuideProgram("g1", "Show", 0L, 3600L)),
+                channelNames = mapOf("g1" to "One"),
+                warnings = listOf(warning),
+            )
+            val diagnosis = GuideDoctor.diagnose(emptyList(), emptyMap(), guide, now)
+            assertEquals(0, diagnosis.programmesWithoutTimezone, warning)
+            assertNull(diagnosis.assumedTimezone, warning)
+            assertNull(GuideDoctor.timezoneWarning(diagnosis), warning)
+            assertFalse(GuideDoctor.summaryText(diagnosis, listOf(warning), now).contains("SYNTHETIC-CRED"), warning)
+        }
+    }
+
+    @Test fun aHandBuiltDiagnosisWithAnUnsafeZoneGetsNoTimezoneWarning() {
+        val base = GuideDoctor.diagnose(emptyList(), emptyMap(), guideWith(names = emptyMap()), now)
+        for (zone in listOf("UTC token=SYNTHETIC-CRED-abc123", "https://provider.example/feed", "", "UTC\nnext line")) {
+            val diagnosis = base.copy(programmesWithoutTimezone = 3, assumedTimezone = zone)
+            assertNull(GuideDoctor.timezoneWarning(diagnosis), zone)
+            val text = GuideDoctor.summaryText(diagnosis, emptyList(), now)
+            assertFalse(text.contains("SYNTHETIC-CRED"), text)
+            assertFalse(text.contains("provider.example"), text)
+            assertFalse(text.contains("timezone:"), text)
+        }
+        // A zero or negative count never warns, whatever the zone says.
+        assertNull(GuideDoctor.timezoneWarning(base.copy(programmesWithoutTimezone = 0, assumedTimezone = "UTC")))
+        assertNull(GuideDoctor.timezoneWarning(base.copy(programmesWithoutTimezone = -1, assumedTimezone = "UTC")))
+        assertNull(GuideDoctor.timezoneWarning(base.copy(programmesWithoutTimezone = 3, assumedTimezone = null)))
+    }
+
+    @Test fun theExportCarriesCountsByReasonAndTheTimezoneLineWithoutNamesOrUrls() {
+        val guide = GuideSnapshot(
+            programs = listOf(GuideProgram("g1", "Show", 0L, 3600L)),
+            channelNames = mapOf("g1" to "Secret Name", "g2" to "Two"),
+            warnings = listOf("12 programmes lacked timezone: assumed UTC"),
+        )
+        val channels = listOf(
+            Channel("c1", "Secret Name", "https://example.org/private?token=abc", guideId = "g1"),
+            Channel("c2", "Nothing", "https://example.org/2"),
+            Channel("c3", "Two", "https://example.org/3", guideId = "g2"),
+            Channel("c4", "Ghost", "https://example.org/4", guideId = "g3"),
+        )
+        val diagnosis = GuideDoctor.diagnose(channels, emptyMap(), guide, now)
+        val text = GuideDoctor.summaryText(diagnosis, guide.warnings, now)
+        assertTrue(text.contains("channels: 4"), text)
+        assertTrue(text.contains("scheduled: 1"), text)
+        assertTrue(
+            text.contains("without a schedule: 3 (no guide ID 1, guide ID not in the guide 1, no programmes 1)"),
+            text,
+        )
+        assertTrue(text.contains("timezone: 12 programmes lacked timezone: assumed UTC"), text)
+        assertTrue(text.contains("- 12 programmes lacked timezone: assumed UTC"), text)
+        assertFalse(text.contains("Secret Name"), text)
+        assertFalse(text.contains("example.org"), text)
+        assertFalse(text.contains("token"), text)
+        assertTrue(text.length <= 2_000, text.length.toString())
+    }
+
+    @Test fun aFixedOffsetFallbackWarningSurvivesIntoTheExport() {
+        val guide = GuideSnapshot(
+            programs = listOf(GuideProgram("g1", "Show", 0L, 3600L)),
+            channelNames = mapOf("g1" to "One"),
+            warnings = listOf("3 programmes lacked timezone: assumed +05:30"),
+        )
+        val diagnosis = GuideDoctor.diagnose(emptyList(), emptyMap(), guide, now)
+        val text = GuideDoctor.summaryText(diagnosis, guide.warnings, now)
+        assertTrue(text.contains("timezone: 3 programmes lacked timezone: assumed +05:30"), text)
+        assertTrue(text.contains("- 3 programmes lacked timezone: assumed +05:30"), text)
+    }
+
+    @Test fun anOffsetLessGuideParsedEndToEndWarnsInTheDiagnosisAndExport() {
+        val xml = """<tv>
+<programme channel="c" start="20261108100000" stop="20261108110000"><title>Offsetless</title></programme>
+<programme channel="c" start="20261108110000 +0000" stop="20261108120000 +0000"><title>Offset</title></programme>
+</tv>"""
+        val parsed = GuideParser.parse(java.io.ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
+        val diagnosis = GuideDoctor.diagnose(emptyList(), emptyMap(), parsed, now)
+        // Only the offset-less programme is counted; the offset-bearing one is not.
+        assertEquals(1, diagnosis.programmesWithoutTimezone, parsed.warnings.toString())
+        assertEquals("UTC", diagnosis.assumedTimezone)
+        val text = GuideDoctor.summaryText(diagnosis, parsed.warnings, now)
+        assertTrue(text.contains("timezone: 1 programmes lacked timezone: assumed UTC"), text)
     }
 }

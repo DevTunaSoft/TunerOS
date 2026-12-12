@@ -1447,9 +1447,31 @@ class MainActivity : Activity() {
             showStatus("Load an XMLTV guide first. Guide Doctor compares channels with the guide.")
             return
         }
+        val nowSeconds = System.currentTimeMillis() / 1000
+        val diagnosis = GuideDoctor.diagnose(channels, guideMappings, loadedGuide, nowSeconds)
+        val timezoneWarning = GuideDoctor.timezoneWarning(diagnosis)
         val missing = GuideDoctor.channelsWithoutSchedule(effectiveChannels(), loadedGuide)
         if (missing.isEmpty()) {
-            showStatus("Every channel already has a schedule.")
+            // Nothing to repair, but the diagnosis can still carry a timezone warning (and the shareable summary):
+            // show it instead of silently doing nothing. With neither, keep the plain all-scheduled message.
+            val extras = listOfNotNull(
+                timezoneWarning?.let { "Guide: $it" },
+                if (diagnosis.staleChannels > 0) {
+                    "${diagnosis.staleChannels} scheduled channels whose programmes have all ended"
+                } else null,
+            )
+            if (extras.isEmpty()) {
+                showStatus("Every channel already has a schedule.")
+                return
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Guide Doctor")
+                .setMessage(extras.joinToString("\n"))
+                .setNegativeButton("Close", null)
+                .setNeutralButton("Share summary") { _, _ ->
+                    shareGuideDoctorSummary(diagnosis, loadedGuide, nowSeconds)
+                }
+                .show()
             return
         }
         val shown = missing.take(guideDoctorListLimit)
@@ -1458,20 +1480,27 @@ class MainActivity : Activity() {
         } else {
             "Channels without a schedule (${missing.size})"
         }
-        val nowSeconds = System.currentTimeMillis() / 1000
-        val diagnosis = GuideDoctor.diagnose(channels, guideMappings, loadedGuide, nowSeconds)
         val reasons = guideDoctorReasons(diagnosis, loadedGuide, nowSeconds)
         AlertDialog.Builder(this)
             .setTitle(if (reasons.isEmpty()) title else "$title\n$reasons")
             .setItems(shown.map { it.name }.toTypedArray()) { _, which -> openGuideSuggestions(shown[which]) }
             .setNegativeButton("Close", null)
             .setNeutralButton("Share summary") { _, _ ->
-                shareText(
-                    GuideDoctor.summaryText(diagnosis, loadedGuide.warnings, nowSeconds),
-                    "Share Guide Doctor summary",
-                )
+                shareGuideDoctorSummary(diagnosis, loadedGuide, nowSeconds)
             }
             .show()
+    }
+
+    /** Hands the credential-safe Guide Doctor summary to the system share sheet. The app sends nothing itself. */
+    private fun shareGuideDoctorSummary(
+        diagnosis: GuideDoctor.Diagnosis,
+        loadedGuide: GuideSnapshot,
+        nowSeconds: Long,
+    ) {
+        shareText(
+            GuideDoctor.summaryText(diagnosis, loadedGuide.warnings, nowSeconds),
+            "Share Guide Doctor summary",
+        )
     }
 
     /** Hands text to the system share sheet. The user picks the destination; the app sends nothing. */
@@ -1482,8 +1511,8 @@ class MainActivity : Activity() {
 
     /**
      * Explains the Guide Doctor count: why channels have no schedule, which saved mappings cannot help, whether the
-     * scheduled channels have run out, and what the loaded guide reports about itself (its import warnings, such as an
-     * assumed timezone).
+     * scheduled channels have run out, the assumed timezone when the guide's timestamps lacked offsets, and any other
+     * warnings the loaded guide reports about itself.
      */
     private fun guideDoctorReasons(diagnosis: GuideDoctor.Diagnosis, guide: GuideSnapshot, nowSeconds: Long): String {
         val endedAt = diagnosis.guideEndsAtEpochSeconds?.takeIf { it <= nowSeconds }
@@ -1504,7 +1533,10 @@ class MainActivity : Activity() {
                 .takeIf { diagnosis.staleChannels > 0 },
             endedText?.let { "The guide ended at $it. Load a newer guide." },
         )
-        return (reasons + guide.warnings.map { "Guide: $it" }).joinToString("\n")
+        // The timezone warning leads the guide's own warnings; drop the matching raw line below so it is not shown twice.
+        val timezoneText = GuideDoctor.timezoneWarning(diagnosis)
+        val otherWarnings = guide.warnings.filter { it != timezoneText }.map { "Guide: $it" }
+        return (reasons + listOfNotNull(timezoneText?.let { "Guide: $it" }) + otherWarnings).joinToString("\n")
     }
 
     /** Guide Doctor, step 2: guide channels that have a schedule and match the name, or removal of a saved mapping. */
