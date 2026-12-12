@@ -2556,15 +2556,21 @@ class MainActivity : Activity() {
             channelAdapter.update(rows, null, now, now + 3_600L, now, emptySet())
         }
         val rendered = waitForScreen(15_000) { channelCell("Ring One") != null }
+        var savedTouchFocusable = false
         onUi {
             channelCell("Ring One")?.let { cell ->
-                val touchFocusable = cell.isFocusableInTouchMode
+                savedTouchFocusable = cell.isFocusableInTouchMode
+                // Keep touch-focusable through the ring assertion: restoring it before the
+                // wait can drop focus on touch-mode devices (the Android TV emulator starts
+                // in touch mode), which makes the ring check flaky/racy.
                 cell.isFocusableInTouchMode = true
                 cell.requestFocus()
-                cell.isFocusableInTouchMode = touchFocusable
             }
         }
         val ringed = waitForScreen(10_000) { channelCellRingShown("Ring One") }
+        onUi {
+            channelCell("Ring One")?.isFocusableInTouchMode = savedTouchFocusable
+        }
         report("focus-ring-on-channel-row", rendered && ringed, "a focused channel cell draws the focus ring")
         onUi { renderChannels() }
     }
