@@ -37,6 +37,20 @@ data class RecordingRequest(
     val captureEndEpochSeconds: Long get() = paddedEnd(endEpochSeconds, endPaddingSeconds)
 }
 
+/**
+ * The guide Record action's admission decision for one focused programme.
+ *
+ * [Admit] hands the channel URL to the recording service unchanged — including
+ * DASH (.mpd), HLS (.m3u8) and raw/progressive URLs. [Refuse] is used only when
+ * the URL could never be recorded (blank, non-http(s), or http(s) without a
+ * host); its [reason] is a fixed string that never echoes the URL or any
+ * credential in it.
+ */
+sealed class RecordingGuideDecision {
+    object Admit : RecordingGuideDecision()
+    data class Refuse(val reason: String) : RecordingGuideDecision()
+}
+
 data class RecordingProgress(
     val requestId: String,
     val state: RecordingState,
@@ -51,6 +65,40 @@ data class RecordingProgress(
 object RecordingPolicy {
     const val COPY_BUFFER_BYTES = 64 * 1024
     const val DEFAULT_MIN_FREE_BYTES = 512L * 1024 * 1024
+
+    /** Fixed guide refusal for a channel URL the recorder could never accept. */
+    const val GUIDE_UNRECORDABLE_REASON = "This channel has no recordable stream address"
+
+    /**
+     * The guide Record gate: admit every http(s) URL with a host — DASH (.mpd)
+     * included — and let the recording service/core planner decide fail-closed
+     * whether the manifest behind it is actually recordable. Refuse only a URL
+     * the service would reject outright (blank, non-http(s), or no host).
+     *
+     * This is the explicit replacement for the former implicit rule documented
+     * in FEATURE_STATUS as a UI refusal ("DASH recording is not enabled yet"):
+     * no such refusal existed in source, and the guide already forwarded DASH
+     * URLs to the device-verified service path. Pinning the decision here keeps
+     * any future format-based UI refusal from silently returning.
+     */
+    fun guideRecordDecision(channel: Channel, program: GuideProgram): RecordingGuideDecision {
+        if (program.endEpochSeconds <= program.startEpochSeconds) {
+            return RecordingGuideDecision.Refuse(GUIDE_UNRECORDABLE_REASON)
+        }
+        val url = channel.streamUrl.trim()
+        if (url.isEmpty()) return RecordingGuideDecision.Refuse(GUIDE_UNRECORDABLE_REASON)
+        val lower = url.lowercase()
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+            return RecordingGuideDecision.Refuse(GUIDE_UNRECORDABLE_REASON)
+        }
+        // Host is the text between the scheme and the first path/query/fragment
+        // delimiter, minus any user-info. An empty host can never be recorded.
+        val afterScheme = url.substringAfter("://")
+        val authority = afterScheme.takeWhile { it != '/' && it != '?' && it != '#' }
+        val host = authority.substringAfterLast('@')
+        if (host.isBlank()) return RecordingGuideDecision.Refuse(GUIDE_UNRECORDABLE_REASON)
+        return RecordingGuideDecision.Admit
+    }
 
     /**
      * A document belongs to a removable/shared-storage root only at a path
