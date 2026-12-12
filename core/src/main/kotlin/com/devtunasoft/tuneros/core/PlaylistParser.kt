@@ -31,6 +31,11 @@ object PlaylistParser {
         // Construct the source prefix once; avoid a 30-KiB stable-key String
         // and its UTF-8 copy for every imported channel.
         val sourcePrefix = (sourceId + "\u0000").toByteArray(Charsets.UTF_8)
+        // Provider-scoped stable keys: the stream ID already carries the source, and every
+        // non-default source gets its own stable-key namespace too. The default source keeps the
+        // legacy derivation byte-for-byte, so favorites/mappings stored before scoping keep
+        // resolving with no migration. See ProviderScopedIdentity.
+        val scopedSource: String? = if (sourceId == ProviderScopedIdentity.DEFAULT_SOURCE_ID) null else sourceId
         val sharedHeaders = HashMap<String, String>()
         fun shareHeader(value: String?): String? {
             if (value == null) return null
@@ -81,7 +86,7 @@ object PlaylistParser {
                     }
                     val occurrence = keyCounts[keyBase] ?: 0
                     keyCounts[keyBase] = occurrence + 1
-                    val key = storageKey(digest, keyBase, occurrence)
+                    val key = storageKey(digest, sourcePrefix, keyBase, occurrence, scopedSource)
                     result += Channel(
                         id = id, name = metadata.name.take(256), streamUrl = line,
                         guideId = metadata.guideId?.take(MAX_STORED_GUIDE_ID),
@@ -162,10 +167,21 @@ object PlaylistParser {
     /**
      * Stable key for user data. It hashes the keyed base (a guide ID, or the lower-case name when there is no guide
      * ID) with the occurrence number, so a token rotation in the stream URL cannot change it. The channel ID is
-     * computed separately and is not affected.
+     * computed separately and is not affected. For a non-default source the source prefix is hashed first
+     * (the sourcePrefix parameter carries it), giving each provider its own namespace: two sources sharing a guide
+     * ID can no longer collide in favorites or guide mappings. The default source hashes exactly as before,
+     * so keys stored before provider scoping keep resolving unchanged. When [scopedSource] is null the
+     * source prefix is not fed to the digest, which reproduces the legacy derivation exactly.
      */
-    private fun storageKey(digest: MessageDigest, base: String, occurrence: Int): String {
+    private fun storageKey(
+        digest: MessageDigest,
+        sourcePrefix: ByteArray,
+        base: String,
+        occurrence: Int,
+        scopedSource: String?,
+    ): String {
         digest.reset()
+        if (scopedSource != null) digest.update(sourcePrefix)
         digest.update(base.toByteArray(Charsets.UTF_8))
         digest.update(0.toByte())
         digest.update(occurrence.toString().toByteArray(Charsets.UTF_8))

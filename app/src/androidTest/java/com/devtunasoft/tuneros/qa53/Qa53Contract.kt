@@ -1,6 +1,7 @@
 package com.devtunasoft.tuneros.qa53
 
 import com.devtunasoft.tuneros.core.PlaylistParser
+import com.devtunasoft.tuneros.core.ProviderScopedIdentity
 import java.security.MessageDigest
 
 /**
@@ -475,7 +476,14 @@ object Qa53Contract {
                 val base = "g\u0000" + c.guide
                 val occurrence = occurrences[base] ?: 0
                 occurrences[base] = occurrence + 1
-                val keyOracle = shortDigest(base + "\u0000" + occurrence.toString())
+                // Provider-scoped key oracle: non-default sources hash their source prefix first;
+                // the default source keeps the legacy derivation (see ProviderScopedIdentity).
+                val nul = 0.toChar()
+                val keyOracle = if (c.source == ProviderScopedIdentity.DEFAULT_SOURCE_ID) {
+                    shortDigest(base + nul + occurrence.toString())
+                } else {
+                    shortDigest(c.source + nul + base + nul + occurrence.toString())
+                }
                 if (channel.id != idOracle || channel.stableKey != keyOracle) identityOk = false
             } else if (!expectedAdmit) {
                 refused++
