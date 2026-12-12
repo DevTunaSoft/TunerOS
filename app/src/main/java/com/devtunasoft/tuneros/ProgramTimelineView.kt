@@ -233,7 +233,9 @@ internal class ProgramTimelineView(
             channel == null -> null
             program == null -> channel!!.name
             else -> {
-                val heading = GuideProgramDetailPolicy.headline(channel!!.name, program.title)
+                // Comma form: the established timeline label GuideFocusChecks compares against.
+                // The bounded description is appended for screen readers; the drawn cell is unchanged.
+                val heading = GuideProgramDetailPolicy.timelineLabel(channel!!.name, program.title)
                 val description = GuideProgramDetailPolicy.displayDescription(
                     program.description,
                     GuideProgramDetailPolicy.MAX_DIALOG_DESCRIPTION_CHARS,

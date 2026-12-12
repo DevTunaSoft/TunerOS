@@ -137,6 +137,21 @@ class GuideProgramDetailPolicyTest {
     }
 
     @Test
+    fun theTimelineLabelKeepsItsEstablishedCommaForm() {
+        // GuideFocusChecks compares view contentDescription strings and the TV layout script
+        // greps the uiautomator dump for content-desc="QA One, ...". The comma form must not
+        // drift under the status-line headline separator.
+        assertEquals("Alpha, News", GuideProgramDetailPolicy.timelineLabel("Alpha", "News"))
+        assertEquals("Alpha", GuideProgramDetailPolicy.timelineLabel("Alpha", null))
+        assertEquals("Alpha", GuideProgramDetailPolicy.timelineLabel("Alpha", ""))
+        assertEquals("Alpha, News", GuideProgramDetailPolicy.timelineLabel("Alpha", "  News  "))
+        assertTrue(
+            GuideProgramDetailPolicy.timelineLabel("Alpha", "News")
+                .startsWith("Alpha, "),
+        )
+    }
+
+    @Test
     fun emptyXmltvDescriptionElementsYieldNoDisplayText() {
         val xml = """<tv><programme channel="c" start="20261108100000 +0000" stop="20261108110000 +0000">""" +
             "<title>News</title><desc>   </desc></programme>" +

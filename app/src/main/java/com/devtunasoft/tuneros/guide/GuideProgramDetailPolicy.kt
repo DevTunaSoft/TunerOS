@@ -50,6 +50,22 @@ object GuideProgramDetailPolicy {
     }
 
     /**
+     * Headline for the timeline's accessibility label: "channel, title". The comma form is the
+     * established label `GuideFocusChecks` compares against, so it must not change with the
+     * status-line separator. Whitespace is collapsed and the result capped.
+     */
+    fun timelineLabel(channelName: String, title: String?): String {
+        val name = channelName.trim().replace(WHITESPACE, " ")
+        val heading = when {
+            name.isEmpty() && title.isNullOrBlank() -> ""
+            name.isEmpty() -> title.orEmpty().trim().replace(WHITESPACE, " ")
+            title.isNullOrBlank() -> name
+            else -> name + ", " + title.trim().replace(WHITESPACE, " ")
+        }
+        return heading.take(MAX_HEADLINE_CHARS).trimEnd()
+    }
+
+    /**
      * Status-line text for the focused programme. With a description: headline, then the bounded
      * description after an em dash separator. Without one, this is exactly the headline the guide
      * showed before descriptions were displayed, so existing status checks are unchanged.
