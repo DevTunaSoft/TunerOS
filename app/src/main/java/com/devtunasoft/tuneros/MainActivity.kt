@@ -540,6 +540,7 @@ class MainActivity : Activity() {
             worker.execute { OnDeviceSelfTest.runAlarmOnly(applicationContext) }
         }
         qaPlaybackUrl()?.let { url -> root.post { runQaPlayback(url) } }
+        qaRapidSwitchBaseUrl()?.let { url -> root.post { runQaRapidSwitch(url) } }
         qaTimeshiftUrl()?.let { url -> root.post { runQaTimeshift(url) } }
         qaTimeshiftControlsUrl()?.let { url -> root.post { runQaTimeshiftControls(url) } }
         qaImportUrls()?.let { (playlist, guide) -> root.post { runQaImport(playlist, guide) } }
@@ -775,6 +776,169 @@ class MainActivity : Activity() {
         } else {
             null
         }
+
+    /** Debug-only: base http(s) URL for the rapid channel-switch stress launch. Never set for users. */
+    private fun qaRapidSwitchBaseUrl(): String? =
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            intent?.getStringExtra("tuneros.debug.rapid_switch_url")
+                ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        } else {
+            null
+        }
+
+    /**
+     * Debug-only rapid channel-switch stress on scratch data. Drives the REAL [play] path
+     * (player create/reuse/release per [PlayerReusePolicy]) across synthetic channels back to
+     * back with no settle wait, then settles on the last channel and writes PASS/FAIL lines
+     * plus thread/PSS samples to tuneros-rapid-switch-report.txt. The optional
+     * tuneros.debug.rapid_switch_count extra (default 100, clamped 10..200) sizes the run.
+     * Alternating provider headers force the release/recreate path on every other switch;
+     * same-header switches exercise MediaItem replacement on the reused player. The base URL
+     * is never logged or written to the report; synthetic channel names carry no secrets.
+     */
+    private fun runQaRapidSwitch(baseUrl: String) {
+        val report = java.io.File(filesDir, "tuneros-rapid-switch-report.txt")
+        report.writeText("RUNNING\n")
+        val count = (intent?.getIntExtra("tuneros.debug.rapid_switch_count", 100) ?: 100)
+            .coerceIn(10, 200)
+        // Warm the process first so the baseline below already includes the player,
+        // decoder and render-thread pools a single sustained player needs.
+        play(
+            Channel(
+                id = "qa-rapid-warmup",
+                name = "qa-rapid-warmup",
+                streamUrl = baseUrl,
+            ),
+        )
+        fun sample(label: String): Pair<Int, Long> {
+            val threads = Thread.getAllStackTraces().size
+            val pss = android.os.Debug.getPss()
+            report.appendText("SAMPLE\t$label\tthreads=$threads\tpssKiB=$pss\n")
+            return threads to pss
+        }
+        // Wait for the warmup player to settle (bounded) before taking the baseline.
+        val warmDeadline = SystemClock.elapsedRealtime() + 60_000L
+        fun awaitWarmup() {
+            when {
+                isFinishing || isDestroyed -> return
+                player?.isPlaying == true -> rapidSwitchStep(report, baseUrl, count, 0, sample("baseline"))
+                SystemClock.elapsedRealtime() >= warmDeadline -> {
+                    report.appendText(
+                        "FAIL\tqa-rapid-switch-warmup\tno playing state within 60 seconds " +
+                            "state=${player?.playbackState} playing=${player?.isPlaying}\n",
+                    )
+                    rapidSwitchFinish(report, count, sample("baseline"), sample("after"), settleFailed = true)
+                }
+                else -> uiHandler.postDelayed({ awaitWarmup() }, 250L)
+            }
+        }
+        uiHandler.postDelayed({ awaitWarmup() }, 250L)
+    }
+
+    private fun rapidSwitchStep(
+        report: java.io.File,
+        baseUrl: String,
+        count: Int,
+        index: Int,
+        baseline: Pair<Int, Long>,
+    ) {
+        if (index >= count) {
+            rapidSwitchSettle(report, baseUrl, count, baseline)
+            return
+        }
+        // Header pattern per index%8 mixes same-header switches (A after A, B after B:
+        // MediaItem replacement on the reused player) with cross-header switches
+        // (release + recreate) and one header-less channel, so both paths in
+        // PlayerReusePolicy are stressed in one run.
+        val channel = when (index % 8) {
+            0 -> Channel("qa-rapid-0", "qa-rapid-0", "$baseUrl?n=$index", userAgent = "QaRapid/A")
+            1 -> Channel("qa-rapid-1", "qa-rapid-1", "$baseUrl?n=$index", userAgent = "QaRapid/A")
+            2 -> Channel("qa-rapid-2", "qa-rapid-2", "$baseUrl?n=$index", userAgent = "QaRapid/B")
+            3 -> Channel("qa-rapid-3", "qa-rapid-3", "$baseUrl?n=$index", userAgent = "QaRapid/B")
+            4 -> Channel("qa-rapid-4", "qa-rapid-4", "$baseUrl?n=$index", userAgent = "QaRapid/A")
+            5 -> Channel("qa-rapid-5", "qa-rapid-5", "$baseUrl?n=$index", userAgent = "QaRapid/A")
+            6 -> Channel("qa-rapid-6", "qa-rapid-6", "$baseUrl?n=$index", userAgent = "QaRapid/B")
+            else -> Channel("qa-rapid-7", "qa-rapid-7", "$baseUrl?n=$index")
+        }
+        val before = player
+        play(channel)
+        val after = player
+        val reused = before != null && before === after
+        report.appendText(
+            "SWITCH\tindex=$index\tchannel=${channel.id}\treused=$reused\t" +
+                "playerNull=${after == null}\tstate=${after?.playbackState}\n",
+        )
+        qaRapidSwitchReused = if (reused) qaRapidSwitchReused + 1 else qaRapidSwitchReused
+        qaRapidSwitchCreated = if (!reused) qaRapidSwitchCreated + 1 else qaRapidSwitchCreated
+        // No settle wait: the next switch supersedes this one immediately. This is the
+        // rapid-switching stress under test; a leaked player/decoder would surface as
+        // thread growth and logcat errors, not as a hang here.
+        uiHandler.post { rapidSwitchStep(report, baseUrl, count, index + 1, baseline) }
+    }
+
+    private fun rapidSwitchSettle(
+        report: java.io.File,
+        baseUrl: String,
+        count: Int,
+        baseline: Pair<Int, Long>,
+    ) {
+        play(Channel("qa-rapid-final", "qa-rapid-final", baseUrl, userAgent = "QaRapid/A"))
+        val deadline = SystemClock.elapsedRealtime() + 60_000L
+        fun awaitSettled() {
+            when {
+                isFinishing || isDestroyed -> return
+                player?.isPlaying == true && (player?.currentPosition ?: 0L) > 500L -> {
+                    val after = Thread.getAllStackTraces().size to android.os.Debug.getPss()
+                    report.appendText(
+                        "SAMPLE\tafter\tthreads=${after.first}\tpssKiB=${after.second}\n",
+                    )
+                    rapidSwitchFinish(report, count, baseline, after)
+                }
+                SystemClock.elapsedRealtime() >= deadline -> {
+                    val after = Thread.getAllStackTraces().size to android.os.Debug.getPss()
+                    report.appendText(
+                        "SAMPLE\tafter\tthreads=${after.first}\tpssKiB=${after.second}\n",
+                    )
+                    report.appendText(
+                        "FAIL\tqa-rapid-switch-settle\tfinal channel not playing within 60 seconds " +
+                            "state=${player?.playbackState} playing=${player?.isPlaying}\n",
+                    )
+                    rapidSwitchFinish(report, count, baseline, after, settleFailed = true)
+                }
+                else -> uiHandler.postDelayed({ awaitSettled() }, 250L)
+            }
+        }
+        uiHandler.postDelayed({ awaitSettled() }, 250L)
+    }
+
+    private fun rapidSwitchFinish(
+        report: java.io.File,
+        count: Int,
+        baseline: Pair<Int, Long>,
+        after: Pair<Int, Long>,
+        settleFailed: Boolean = false,
+    ) {
+        val threadDelta = after.first - baseline.first
+        val pssDelta = after.second - baseline.second
+        val threadOk = threadDelta in -8..16
+        // Release first, then verify: the field must actually be null afterwards.
+        releasePlayer()
+        val released = player == null
+        val pass = threadOk && !settleFailed && released
+        report.appendText(
+            (if (pass) "PASS" else "FAIL") + "\tqa-rapid-switch-stress\t" +
+                "switches=$count reused=$qaRapidSwitchReused created=$qaRapidSwitchCreated " +
+                "threadsBefore=${baseline.first} threadsAfter=${after.first} threadDelta=$threadDelta " +
+                "pssBeforeKiB=${baseline.second} pssAfterKiB=${after.second} pssDeltaKiB=$pssDelta " +
+                "playerReleased=$released settleFailed=$settleFailed\n",
+        )
+        qaRapidSwitchReused = 0
+        qaRapidSwitchCreated = 0
+    }
+
+    // Debug-only rapid-switch counters; reset when the stress run finishes.
+    private var qaRapidSwitchReused = 0
+    private var qaRapidSwitchCreated = 0
 
     /** Debug-only: an http(s) channel URL for the timeshift controls check in an isolated CI launch. Never set for users. */
     private fun qaTimeshiftControlsUrl(): String? =
@@ -1228,7 +1392,7 @@ class MainActivity : Activity() {
         // Only one probe pass at once; use the app's existing serial worker.
         if (worker.isShutdown) return
         // The isolated service-stop launch must not share the process with the main pass.
-        if (isServiceStopLaunch() || isAlarmLaunch() || isInvalidStartLaunch() || qaPlaybackUrl() != null || qaImportUrls() != null || isKeyLaunch() || isRotationLaunch() || qaRecordUrl() != null || qaScheduledUrl() != null || isPickFolderLaunch() || isInternalStorageLaunch() || qaRecoveryMode() != null || isGuideScaleCheckLaunch()) return
+        if (isServiceStopLaunch() || isAlarmLaunch() || isInvalidStartLaunch() || qaPlaybackUrl() != null || qaRapidSwitchBaseUrl() != null || qaImportUrls() != null || isKeyLaunch() || isRotationLaunch() || qaRecordUrl() != null || qaScheduledUrl() != null || isPickFolderLaunch() || isInternalStorageLaunch() || qaRecoveryMode() != null || isGuideScaleCheckLaunch()) return
         if (selfTestsQueued) {
             // An import completed while a previous pass was running: do not lose its results.
             selfTestsDirty = true
