@@ -48,8 +48,16 @@ internal class RecordingScheduleStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) db.execSQL("ALTER TABLE schedules ADD COLUMN series_rule_id TEXT")
+        if (oldVersion < 2 && !hasColumn(db, "schedules", "series_rule_id")) {
+            db.execSQL("ALTER TABLE schedules ADD COLUMN series_rule_id TEXT")
+        }
     }
+
+    /** True when [table] already declares [column]; guards the v2 ADD COLUMN against a repeated upgrade. */
+    private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean =
+        db.rawQuery("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?", arrayOf(table, column)).use { cursor ->
+            cursor.moveToFirst() && cursor.getLong(0) > 0L
+        }
 
     /**
      * Reserve a schedule ID once; never overwrite a previously scheduled or
