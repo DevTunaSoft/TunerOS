@@ -297,12 +297,18 @@ class MainActivity : Activity() {
         sourcesButton = button("Hide sources") {
             setSourcesVisible(sourcePanel.visibility != android.view.View.VISIBLE)
         }
-        root.addView(LinearLayout(this).apply {
+        // Declare the top-controls DOWN order so D-pad traversal is deterministic
+        // instead of depending on focus-search geometry, which skipped Search:
+        // sources -> [panel fields when visible] -> search -> hide-without-EPG.
+        // Ids are required for nextFocus* resolution; no view state is persisted by id.
+        sourcesButton.id = View.generateViewId()
+        val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(label("TunerOS · Classic Cable Alpha", 22),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(sourcesButton)
-        })
+        }
+        root.addView(toolbar)
         sourcePanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -314,11 +320,12 @@ class MainActivity : Activity() {
             addView(button("Load channels") { loadPlaylist() })
         })
         guideUrl = urlField("XMLTV guide URL (optional)", "")
+        val loadGuideButton = button("Load guide") { loadGuide() }
         sourcePanel.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(guideUrl, LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(button("Load guide") { loadGuide() })
+            addView(loadGuideButton)
         })
         root.addView(sourcePanel)
         setSourcesVisible(retained?.guide == null)
@@ -331,6 +338,7 @@ class MainActivity : Activity() {
             filters = arrayOf(InputFilter.LengthFilter(256))
         }
         root.addView(search)
+        search.id = View.generateViewId()
         hideNoGuide = CheckBox(this).apply {
             text = "Hide channels with no EPG"
             setTextColor(Color.WHITE)
@@ -341,6 +349,17 @@ class MainActivity : Activity() {
             }
         }
         root.addView(hideNoGuide)
+        hideNoGuide.id = View.generateViewId()
+        loadGuideButton.id = View.generateViewId()
+        // Wire the declared edges now that all views exist. DOWN from sources
+        // is corrected in setSourcesVisible() for panel visibility (hidden:
+        // sources -> search; visible: natural panel traversal, whose final
+        // step loadGuide -> search is declared below so Search is never
+        // skipped whichever way the panel is entered).
+        sourcesButton.nextFocusDownId = search.id
+        loadGuideButton.nextFocusDownId = search.id
+        search.nextFocusDownId = hideNoGuide.id
+        search.nextFocusUpId = sourcesButton.id
         favoriteStore = FavoriteChannelStore(this)
         favorites = favoriteStore.load()
         favoritesOnly = CheckBox(this).apply {
@@ -1286,6 +1305,15 @@ class MainActivity : Activity() {
         if (!::sourcePanel.isInitialized || !::sourcesButton.isInitialized) return
         sourcePanel.visibility = if (visible) android.view.View.VISIBLE else android.view.View.GONE
         sourcesButton.text = if (visible) "Hide sources" else "Show sources"
+        // Keep the declared DOWN edge consistent with panel visibility: with
+        // the panel hidden sources -> search directly; with it visible the
+        // natural panel traversal applies (its final step into search is the
+        // declared loadGuideButton -> search edge). A GONE next-focus target
+        // would be skipped by focus search, but declaring the correct edge
+        // explicitly keeps traversal deterministic.
+        if (::search.isInitialized) {
+            sourcesButton.nextFocusDownId = if (visible) View.NO_ID else search.id
+        }
     }
 
     private fun label(value: String, size: Int): TextView = TextView(this).apply {
