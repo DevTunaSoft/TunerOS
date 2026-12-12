@@ -14,6 +14,7 @@ import com.devtunasoft.tuneros.core.GuideProgram
 import com.devtunasoft.tuneros.core.TimelineEntry
 import com.devtunasoft.tuneros.core.TimelineFocusPolicy
 import com.devtunasoft.tuneros.guide.GuideCellLabelPolicy
+import com.devtunasoft.tuneros.guide.GuideProgramDetailPolicy
 
 /**
  * One low-allocation timeline surface for a guide row.
@@ -227,6 +228,19 @@ internal class ProgramTimelineView(
         info.className = "android.widget.Button"
         info.isClickable = program != null
         info.isFocusable = program != null
+        // Bounded description for screen readers; the drawn cell still shows only the title.
+        info.contentDescription = when {
+            channel == null -> null
+            program == null -> channel!!.name
+            else -> {
+                val heading = GuideProgramDetailPolicy.headline(channel!!.name, program.title)
+                val description = GuideProgramDetailPolicy.displayDescription(
+                    program.description,
+                    GuideProgramDetailPolicy.MAX_DIALOG_DESCRIPTION_CHARS,
+                )
+                if (description == null) heading else heading + ". " + description
+            }
+        }
         info.text = program?.title ?: channel?.name
         if (program != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
     }

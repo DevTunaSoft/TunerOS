@@ -56,6 +56,7 @@ import com.devtunasoft.tuneros.core.GuideDoctor
 import com.devtunasoft.tuneros.core.GuideParser
 import com.devtunasoft.tuneros.core.GuideSnapshot
 import com.devtunasoft.tuneros.core.GuideProgram
+import com.devtunasoft.tuneros.guide.GuideProgramDetailPolicy
 import com.devtunasoft.tuneros.core.SeriesRules
 import com.devtunasoft.tuneros.core.SourceDownloader
 import com.devtunasoft.tuneros.core.SourceRecoveryPolicy
@@ -398,6 +399,7 @@ class MainActivity : Activity() {
         // A single focus-scrollable action row keeps the TV guide visible on short screens.
         val dvrActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            addView(button("Programme details") { showFocusedProgramDetails() })
             addView(button("Record focused program") { recordFocusedProgram() })
             addView(button("Series focused program") { toggleSeriesRule() })
             addView(button("Cancel scheduled recording") { cancelFocusedSchedule() })
@@ -438,7 +440,7 @@ class MainActivity : Activity() {
             onProgramFocused = { channel, program ->
                 focusedChannel = channel
                 focusedProgram = program
-                showStatus(channel.name + (program?.let { " · " + it.title } ?: ""))
+                showStatus(GuideProgramDetailPolicy.statusText(channel.name, program))
             },
             onWindowShift = { direction ->
                 guideWindowShiftCount++
@@ -1378,7 +1380,9 @@ class MainActivity : Activity() {
         worker.execute {
             val result = runCatching {
                 downloader.open(url, 64L * 1024 * 1024).use {
-                    GuideParser.parse(it, includeDescriptions = false)
+                    // Retain descriptions within the parser's existing bounded cap so the focused
+                    // programme's detail surfaces can display them. No larger retention window.
+                    GuideParser.parse(it)
                 }.also { parsed ->
                     require(parsed.programs.isNotEmpty()) { "Guide contains no programmes" }
                     parsed.prepareIndex()
@@ -3126,6 +3130,29 @@ class MainActivity : Activity() {
     private fun showStatus(value: String) {
         status.text = value
         streamReport = null
+    }
+
+    /**
+     * Programme-info dialog for the focused programme, on the existing dialog surface. The
+     * description is bounded by [GuideProgramDetailPolicy]; nothing is persisted or logged.
+     */
+    private fun showFocusedProgramDetails() {
+        val channel = focusedChannel
+        val program = focusedProgram
+        if (channel == null || program == null) {
+            showStatus(channel?.name ?: "No programme focused")
+            return
+        }
+        val zone = ZoneId.systemDefault()
+        val formatter = DateTimeFormatter.ofPattern("d MMM h:mm a")
+        val start = formatter.format(Instant.ofEpochSecond(program.startEpochSeconds).atZone(zone))
+        val end = formatter.format(Instant.ofEpochSecond(program.endEpochSeconds).atZone(zone))
+        val message = GuideProgramDetailPolicy.detailText(channel.name, program, "$start – $end")
+        activeDialog = AlertDialog.Builder(this)
+            .setTitle("Programme details")
+            .setMessage(message)
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     private fun isHttpUrl(value: String): Boolean = runCatching { SourceDownloader.checkedUrl(value) }.isSuccess
