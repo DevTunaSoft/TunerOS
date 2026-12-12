@@ -2231,9 +2231,18 @@ class MainActivity : Activity() {
 
     private fun refreshRecordingLibrary(statusOverride: String? = null) {
         worker.execute {
-            val items = RecordingCatalog(this).use { it.recent(100) }
+            val items = runCatching {
+                RecordingCatalog(this).use { it.recent(100) }
+            }.getOrElse { error ->
+                android.util.Log.e("TunerOS", "Recording catalog open failed", error)
+                null
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed || !showingRecordings) return@runOnUiThread
+                if (items == null) {
+                    showStatus("Recordings unavailable: catalog could not be opened")
+                    return@runOnUiThread
+                }
                 recordingAdapter.update(items)
                 if (focusedRecording != null && items.none { it.id == focusedRecording?.id }) {
                     focusedRecording = null
@@ -2261,10 +2270,17 @@ class MainActivity : Activity() {
         }
         val protect = !entry.isProtected
         worker.execute {
-            val updated = RecordingCatalog(this).use { it.setProtected(entry.id, protect) }
+            val updated = runCatching {
+                RecordingCatalog(this).use { it.setProtected(entry.id, protect) }
+            }.getOrElse { error ->
+                android.util.Log.e("TunerOS", "Recording catalog update failed", error)
+                null
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (updated == 1) {
+                if (updated == null) {
+                    showStatus("Recordings unavailable: catalog could not be opened")
+                } else if (updated == 1) {
                     focusedRecording = entry.copy(isProtected = protect)
                     refreshRecordingLibrary(
                         entry.title + if (protect) " · Protected" else " · Protection removed",
@@ -2300,7 +2316,12 @@ class MainActivity : Activity() {
             val mediaRemoved = result == RecordingLocationAccess.DeleteResult.DELETED ||
                 result == RecordingLocationAccess.DeleteResult.MISSING
             val rowDeleted = if (mediaRemoved) {
-                RecordingCatalog(this).use { it.delete(entry.id) == 1 }
+                runCatching {
+                    RecordingCatalog(this).use { it.delete(entry.id) == 1 }
+                }.getOrElse { error ->
+                    android.util.Log.e("TunerOS", "Recording catalog delete failed", error)
+                    false
+                }
             } else {
                 false
             }
