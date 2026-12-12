@@ -15,6 +15,9 @@ object GuideDoctor {
      * are saved mappings whose key is not in the playlist. [mappingsToUnscheduled] are saved mappings whose guide
      * channel has no schedule. [staleChannels] are scheduled channels whose programmes all ended by the time given to
      * [diagnose], and [guideEndsAtEpochSeconds] is the latest programme end in the whole guide.
+     * [programmesWithoutTimezone] counts programmes whose XMLTV timestamps carried no offset, so the parser assumed
+     * [assumedTimezone] (UTC unless the parser was given another fallback zone); it is null when no programme lacked
+     * an offset or the assumed zone was not one the parser can emit.
      */
     data class Diagnosis(
         val channels: Int,
@@ -27,6 +30,8 @@ object GuideDoctor {
         val mappingsToUnscheduled: Int,
         val staleChannels: Int,
         val guideEndsAtEpochSeconds: Long?,
+        val programmesWithoutTimezone: Int = 0,
+        val assumedTimezone: String? = null,
     ) {
         val withoutSchedule: Int get() = noGuideId + guideIdNotDeclared + noProgrammes
     }
@@ -43,12 +48,26 @@ object GuideDoctor {
     // so a warning carrying a URL, credential, PIN or payload cannot reach the summary.
     private val safeWarning = Regex(
         "^\\d+ (?:programmes omitted: limit \\d+|channel names omitted: limit \\d+|" +
-            "programmes lacked timezone: assumed (?:UTC|Z|[A-Za-z]+/[A-Za-z_+/-]+|GMT[+-]\\d{1,2}(?::\\d{2})?)|" +
+            "programmes lacked timezone: assumed (?:UTC|Z|[A-Za-z]+/[A-Za-z_+/-]+|[+-]\\d{2}:\\d{2}|GMT[+-]\\d{1,2}(?::\\d{2})?)|" +
             "programmes had invalid timestamps|programme titles shortened to \\d+ characters|" +
             "channel names shortened to \\d+ characters|descriptions shortened to \\d+ characters)$",
     )
     private const val MAX_WARNINGS = 8
     private const val MAX_SUMMARY_CHARS = 2_000
+
+    // The parser's sole offset-less warning template, with the count captured. GuideParser emits exactly this text
+    // (and no other warning) when timestamps lack offsets, so matching it whole proves the count and zone are the
+    // parser's own numbers, never text a hostile warning supplied.
+    private val timezoneCount = Regex(
+        "^(\\d+) programmes lacked timezone: assumed " +
+            "(?:UTC|Z|[A-Za-z]+/[A-Za-z_+/-]+|[+-]\\d{2}:\\d{2}|GMT[+-]\\d{1,2}(?::\\d{2})?)$",
+    )
+
+    // A fallback-zone id the parser can emit: UTC, a fixed offset (+05:30), GMT-offset, or a region id
+    // (America/New_York). Anything else is not carried into a diagnosis or the export.
+    private val safeZoneId = Regex(
+        "^(?:UTC|Z|[A-Za-z]+/[A-Za-z_+/-]+|[+-]\\d{2}:\\d{2}|GMT[+-]\\d{1,2}(?::\\d{2})?)$",
+    )
 
     /**
      * Channels with no guide ID, or whose guide ID has no schedule. Every channel is listed when no guide is loaded.
@@ -92,6 +111,14 @@ object GuideDoctor {
             }
         }
         val unscheduled = mappings.values.count { !guide.hasSchedule(it) }
+        // The parser counts offset-less programmes in its only timezone warning; recover the count and the assumed
+        // zone from that fixed template (see GuideParser) so the diagnosis and the export carry them structurally.
+        // A zone the parser cannot emit is dropped here, never carried into the summary.
+        val rawTimezoneWarning = guide.warnings.firstOrNull { timezoneCount.matches(it) }
+        val withoutTimezone = rawTimezoneWarning?.let { warning ->
+            timezoneCount.matchEntire(warning)?.groupValues?.get(1)?.toIntOrNull()
+        } ?: 0
+        val assumedZone = rawTimezoneWarning?.substringAfterLast("assumed ")?.takeIf { safeZoneId.matches(it) }
         return Diagnosis(
             channels = channels.size,
             scheduled = scheduled,
@@ -103,6 +130,8 @@ object GuideDoctor {
             mappingsToUnscheduled = unscheduled,
             staleChannels = stale,
             guideEndsAtEpochSeconds = guide.programs.maxOfOrNull { it.endEpochSeconds },
+            programmesWithoutTimezone = withoutTimezone,
+            assumedTimezone = assumedZone,
         )
     }
 
@@ -158,12 +187,29 @@ object GuideDoctor {
     }
 
     /**
+     * The timezone warning for [diagnosis], or null when every programme carried an offset (or the assumed zone was
+     * not one the parser can emit). The zone is the parser's fallback zone, UTC unless one was supplied; the text is
+     * built only from the validated count and zone, so no guide warning text is echoed here.
+     *
+     * The parser counts offset-less programmes in its own warning, and [diagnose] recovers that count and zone into
+     * the [Diagnosis]; when a diagnosis is built by hand the caller states them directly. Either way the warning is
+     * present only when [Diagnosis.programmesWithoutTimezone] is positive and [Diagnosis.assumedTimezone] is a zone
+     * the parser can emit.
+     */
+    fun timezoneWarning(diagnosis: Diagnosis): String? {
+        val count = diagnosis.programmesWithoutTimezone
+        val zone = diagnosis.assumedTimezone
+        if (count <= 0 || zone == null || !safeZoneId.matches(zone)) return null
+        return "$count programmes lacked timezone: assumed $zone"
+    }
+
+    /**
      * A plain-text summary of [diagnosis] that the user can share on request. It holds counts, the guide's end time in
-     * UTC, the check time and the guide's own warnings. It never holds channel names, guide IDs, playlist or guide URLs,
-     * or credentials. Only the parser's fixed safe warning templates are included; other text is dropped. A warning that
-     * contains a URL or a credential assignment is also left out, at most 8 warnings are listed and each is cut to 200
-     * characters, and the whole summary is cut to 2,000 characters. Times java.time cannot represent are reported as
-     * "unavailable".
+     * UTC, the check time, the timezone warning (when the guide's timestamps lacked offsets) and the guide's own
+     * warnings. It never holds channel names, guide IDs, playlist or guide URLs, or credentials. Only the parser's
+     * fixed safe warning templates are included; other text is dropped. A warning that contains a URL or a credential
+     * assignment is also left out, at most 8 warnings are listed and each is cut to 200 characters, and the whole
+     * summary is cut to 2,000 characters. Times java.time cannot represent are reported as "unavailable".
      */
     fun summaryText(diagnosis: Diagnosis, guideWarnings: List<String>, nowEpochSeconds: Long): String = buildString {
         appendLine("TunerOS Guide Doctor summary")
@@ -175,6 +221,7 @@ object GuideDoctor {
                 "guide ID not in the guide ${diagnosis.guideIdNotDeclared}, no programmes ${diagnosis.noProgrammes})",
         )
         appendLine("scheduled but ended: ${diagnosis.staleChannels}")
+        timezoneWarning(diagnosis)?.let { appendLine("timezone: $it") }
         appendLine(
             "saved mappings: ${diagnosis.savedMappings} (for channels not in the playlist " +
                 "${diagnosis.mappingsForMissingChannels}, to guide channels without a schedule ${diagnosis.mappingsToUnscheduled})",
