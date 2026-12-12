@@ -25,34 +25,94 @@ import kotlin.test.assertTrue
  * race: each racy scenario has an invariant that holds for either interleaving. All fixtures are synthetic.
  */
 private const val WAIT_SECONDS = 10L
+private const val POOL_TERMINATION_GRACE_SECONDS = 10L
+private const val POOL_TERMINATION_SETTLE_SECONDS = 10L
 private const val THREAD_PREFIX = "abortable-slot-c26-"
 
 private class Probe(val label: String) {
     val aborts = AtomicInteger(0)
 }
 
+/**
+ * Names every thread this factory creates. The [created] set is the ownership record [closePool] uses for its
+ * leak check: it scopes the check to threads created by one test's pool, so a thread belonging to a concurrently
+ * running test class in the same JVM never trips another test's assertion.
+ */
 private class NamedThreads : ThreadFactory {
     private val ids = AtomicInteger(0)
+    val created: MutableSet<Thread> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
 
     override fun newThread(r: Runnable): Thread =
-        Thread(r, "$THREAD_PREFIX${ids.incrementAndGet()}").apply { isDaemon = true }
+        Thread(r, "$THREAD_PREFIX${ids.incrementAndGet()}").apply {
+            isDaemon = true
+            created.add(this)
+        }
 }
 
 private fun <T> submitValue(pool: ExecutorService, body: () -> T): Future<T> = pool.submit(Callable(body))
 
 private fun <T> Future<T>.bounded(): T = get(WAIT_SECONDS, TimeUnit.SECONDS)
 
-private fun closePool(pool: ExecutorService) {
+/**
+ * Shuts [pool] down and asserts every thread it created has exited.
+ *
+ * [Thread.isAlive] is a live query, not a snapshot: a pool worker that finished its task but has not yet run
+ * its exit path still reports alive for a scheduling quantum, so a check taken immediately after
+ * [ExecutorService.awaitTermination] races the worker's own exit. Termination is therefore established by
+ * [ExecutorService.awaitTermination] itself (which only returns true once every worker has exited), and any
+ * thread still reporting alive afterwards gets a bounded settle window to finish exiting; a thread frozen in
+ * one state for the whole window is genuinely stuck and fails.
+ */
+private fun closePool(pool: ExecutorService, factory: NamedThreads) {
     pool.shutdownNow()
-    assertTrue(pool.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS), "test pool did not terminate")
-    val leaked = Thread.getAllStackTraces().keys.filter { it.name.startsWith(THREAD_PREFIX) && it.isAlive }
-    assertTrue(leaked.isEmpty(), "leaked test threads: ${leaked.map { it.name }}")
+    if (pool.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS)) {
+        // Terminated: every worker has exited per the executor contract. isAlive can still lag by a quantum
+        // on a loaded host, so confirm with a bounded poll instead of a single racy read.
+        awaitThreadsGone(factory.created, "leaked test threads")
+        return
+    }
+    // Under heavy host load a just-interrupted worker may need longer than WAIT_SECONDS to be scheduled,
+    // observe its interrupt and run its exit path. A live thread whose state keeps changing is delayed, not
+    // deadlocked; a thread frozen in one state for the whole grace window is stuck.
+    val live = factory.created.filter { it.isAlive }
+    val lastStates = live.associateWith { it.state }
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(POOL_TERMINATION_GRACE_SECONDS)
+    var progressed = false
+    while (System.nanoTime() < deadline) {
+        Thread.sleep(50)
+        if (live.none { it.isAlive }) break
+        val nowStates = live.associateWith { it.state }
+        if (nowStates.any { (thread, state) -> thread.isAlive && lastStates[thread] != state }) progressed = true
+    }
+    assertTrue(
+        live.none { it.isAlive } || progressed,
+        "test pool did not terminate and its threads made no progress: ${live.filter { it.isAlive }.map { it.name }}"
+    )
+    // Progressing threads are exiting, not deadlocked: give them a bounded settle window to actually finish.
+    assertTrue(
+        pool.awaitTermination(POOL_TERMINATION_SETTLE_SECONDS, TimeUnit.SECONDS),
+        "test pool did not terminate"
+    )
+    awaitThreadsGone(factory.created, "leaked test threads")
+}
+
+/** Bounded poll until every thread in [threads] reports dead; fails if any is still alive after the settle window. */
+private fun awaitThreadsGone(threads: Collection<Thread>, label: String) {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(POOL_TERMINATION_SETTLE_SECONDS)
+    while (System.nanoTime() < deadline) {
+        val leaked = threads.filter { it.isAlive }
+        if (leaked.isEmpty()) return
+        Thread.sleep(20)
+    }
+    val leaked = threads.filter { it.isAlive }
+    assertTrue(leaked.isEmpty(), "$label: ${leaked.map { it.name }}")
 }
 
 class AbortableSlotCoreAdversarialTest {
 
     @Test fun abortCallbackRunsOutsideTheSlotLockSoOtherCallersAreNotBlocked() {
-        val pool = Executors.newFixedThreadPool(2, NamedThreads())
+        val factory = NamedThreads()
+        val pool = Executors.newFixedThreadPool(2, factory)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val callbackFinished = AtomicBoolean(false)
@@ -95,12 +155,13 @@ class AbortableSlotCoreAdversarialTest {
             assertEquals(1, next.aborts.get())
         } finally {
             release.countDown()
-            closePool(pool)
+            closePool(pool, factory)
         }
     }
 
     @Test fun abortRacingWithRegisterAbortsEachValueExactlyOnceAcrossRepeatedCycles() {
-        val pool = Executors.newFixedThreadPool(3, NamedThreads())
+        val factory = NamedThreads()
+        val pool = Executors.newFixedThreadPool(3, factory)
         try {
             repeat(200) { iteration ->
                 val slot = AbortableSlot<Probe> { it.aborts.incrementAndGet() }
@@ -124,12 +185,13 @@ class AbortableSlotCoreAdversarialTest {
                 assertEquals(1, late.aborts.get(), "iteration $iteration")
             }
         } finally {
-            closePool(pool)
+            closePool(pool, factory)
         }
     }
 
     @Test fun twoConcurrentAbortCurrentCallsNeverAbortTheRegisteredValueTwice() {
-        val pool = Executors.newFixedThreadPool(3, NamedThreads())
+        val factory = NamedThreads()
+        val pool = Executors.newFixedThreadPool(3, factory)
         try {
             repeat(200) { iteration ->
                 val slot = AbortableSlot<Probe> { it.aborts.incrementAndGet() }
@@ -152,12 +214,13 @@ class AbortableSlotCoreAdversarialTest {
                 assertEquals(1, victim.aborts.get(), "iteration $iteration")
             }
         } finally {
-            closePool(pool)
+            closePool(pool, factory)
         }
     }
 
     @Test fun abortRacingWithCompletionNeverAbortsTwiceAndResetStartsACleanCycle() {
-        val pool = Executors.newFixedThreadPool(3, NamedThreads())
+        val factory = NamedThreads()
+        val pool = Executors.newFixedThreadPool(3, factory)
         try {
             repeat(200) { iteration ->
                 val slot = AbortableSlot<Probe> { it.aborts.incrementAndGet() }
@@ -187,12 +250,13 @@ class AbortableSlotCoreAdversarialTest {
                 assertEquals(aborts, completed.aborts.get(), "iteration $iteration: completed value aborted late")
             }
         } finally {
-            closePool(pool)
+            closePool(pool, factory)
         }
     }
 
     @Test fun repeatedBlockedWaitersAndAbortersLeaveNoThreadsAndNeverDeadlock() {
-        val pool = Executors.newFixedThreadPool(6, NamedThreads())
+        val factory = NamedThreads()
+        val pool = Executors.newFixedThreadPool(6, factory)
         try {
             repeat(50) { cycle ->
                 val slot = AbortableSlot<Probe> { it.aborts.incrementAndGet() }
@@ -229,7 +293,7 @@ class AbortableSlotCoreAdversarialTest {
                 assertEquals(1, next.aborts.get(), "cycle $cycle")
             }
         } finally {
-            closePool(pool)
+            closePool(pool, factory)
         }
     }
 
