@@ -50,6 +50,7 @@ import com.devtunasoft.tuneros.core.TunerBackup
 import com.devtunasoft.tuneros.core.ParentalAttemptLimit
 import com.devtunasoft.tuneros.core.ParentalPin
 import com.devtunasoft.tuneros.core.ParentalPolicy
+import com.devtunasoft.tuneros.core.ProfilePolicy
 import com.devtunasoft.tuneros.core.ChannelVisibility
 import com.devtunasoft.tuneros.core.FavoriteChannels
 import com.devtunasoft.tuneros.core.GuideDoctor
@@ -184,6 +185,14 @@ class MainActivity : Activity() {
     private var mappedFor: Map<String, String>? = null
     private var mappedChannels: List<Channel> = emptyList()
     private val guideDoctorListLimit = 300
+    // Profiles: the alpha selection affordance. The manager runs only on the serial worker
+    // (ProfileStore is SQLite); the UI thread renders the last snapshot it received.
+    // Favorites deliberately stay global — see the per-profile follow-up in FEATURE_STATUS.
+    private val profileManager by lazy {
+        ProfileSelectionManager(ProfileSelectionRepository(applicationContext))
+    }
+    @Volatile private var profileSnapshot: ProfileSelectionManager.Snapshot? = null
+    private lateinit var profileButton: Button
     private var player: ExoPlayer? = null
     // Reuse a single decoder for channels with identical provider request headers.
     private var playerHeaders: Map<String, String>? = null
@@ -360,6 +369,23 @@ class MainActivity : Activity() {
         guideMappings = guideMappingStore.load()
         guideDoctorButton = button("Guide Doctor") { openGuideDoctor() }
         root.addView(guideDoctorButton)
+        // Profiles: ensures the default profile on first run and restores the last
+        // selection. Runs on the serial worker (SQLite); the button label updates
+        // when the snapshot arrives.
+        profileButton = button("Profile: …") { openProfilePicker() }
+        root.addView(profileButton)
+        worker.execute {
+            val snapshot = runCatching { profileManager.ensureCurrentProfile() }.getOrNull()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    if (snapshot != null) {
+                        applyProfileSnapshot(snapshot)
+                    } else {
+                        profileButton.text = "Profile: " + ProfilePolicy.DEFAULT_PROFILE_NAME
+                    }
+                }
+            }
+        }
         playerView = PlayerView(this).apply {
             useController = true
             setBackgroundColor(Color.BLACK)
@@ -3126,6 +3152,126 @@ class MainActivity : Activity() {
     private fun showStatus(value: String) {
         status.text = value
         streamReport = null
+    }
+
+    /** Renders the latest profile snapshot on the profile button. UI thread only. */
+    private fun applyProfileSnapshot(snapshot: ProfileSelectionManager.Snapshot) {
+        profileSnapshot = snapshot
+        val name = snapshot.current?.name ?: ProfilePolicy.DEFAULT_PROFILE_NAME
+        if (::profileButton.isInitialized) profileButton.text = "Profile: $name"
+    }
+
+    /**
+     * Alpha profile affordance: select an existing profile, create one, or rename the
+     * current one. All storage work runs on the serial worker; dialogs only collect
+     * intent. Favorites stay global — switching profiles changes nothing but the label
+     * and the persisted selection until the per-profile follow-up lands.
+     */
+    private fun openProfilePicker() {
+        val snapshot = profileSnapshot
+        if (snapshot == null || snapshot.profiles.isEmpty()) {
+            showStatus("Profiles are still loading")
+            return
+        }
+        val labels = snapshot.profiles.map { profile ->
+            if (profile.id == snapshot.currentId) "● ${profile.name}" else profile.name
+        }.toTypedArray()
+        activeDialog = AlertDialog.Builder(this)
+            .setTitle("Profile")
+            .setItems(labels) { _, which ->
+                val picked = snapshot.profiles[which]
+                if (picked.id == snapshot.currentId) {
+                    promptRenameProfile(picked)
+                } else {
+                    worker.execute {
+                        val result = runCatching { profileManager.select(picked.id) }.getOrNull()
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                if (result != null) {
+                                    applyProfileSnapshot(result)
+                                    showStatus("Profile: ${result.current?.name ?: picked.name}")
+                                } else {
+                                    showStatus("Could not switch profile")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .setPositiveButton("New profile") { _, _ -> promptNewProfile(snapshot) }
+            .setNeutralButton("Rename current") { _, _ ->
+                snapshot.current?.let { promptRenameProfile(it) }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun promptNewProfile(snapshot: ProfileSelectionManager.Snapshot) {
+        val suggested = ProfilePolicy.suggestedName(snapshot.profiles.map { it.name })
+        val input = EditText(this).apply {
+            hint = "Profile name"
+            setText(suggested)
+            setSingleLine(true)
+            filters = arrayOf(InputFilter.LengthFilter(ProfilePolicy.MAX_NAME_LENGTH))
+        }
+        activeDialog = AlertDialog.Builder(this)
+            .setTitle("New profile")
+            .setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString()
+                worker.execute {
+                    val result = runCatching { profileManager.create(name) }.getOrNull()
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            if (result != null) {
+                                applyProfileSnapshot(result)
+                                showStatus("Profile created: ${result.current?.name}")
+                            } else {
+                                showStatus(
+                                    "Could not create profile: enter a name of up to " +
+                                        "${ProfilePolicy.MAX_NAME_LENGTH} characters (max " +
+                                        "${ProfilePolicy.MAX_PROFILES} profiles)",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun promptRenameProfile(profile: Profile) {
+        val input = EditText(this).apply {
+            hint = "Profile name"
+            setText(profile.name)
+            setSingleLine(true)
+            filters = arrayOf(InputFilter.LengthFilter(ProfilePolicy.MAX_NAME_LENGTH))
+        }
+        activeDialog = AlertDialog.Builder(this)
+            .setTitle("Rename profile")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString()
+                worker.execute {
+                    val result = runCatching { profileManager.rename(profile.id, name) }.getOrNull()
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            if (result != null) {
+                                applyProfileSnapshot(result)
+                                showStatus("Profile renamed: ${result.current?.name ?: profile.name}")
+                            } else {
+                                showStatus(
+                                    "Could not rename profile: enter a name of up to " +
+                                        "${ProfilePolicy.MAX_NAME_LENGTH} characters",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun isHttpUrl(value: String): Boolean = runCatching { SourceDownloader.checkedUrl(value) }.isSuccess

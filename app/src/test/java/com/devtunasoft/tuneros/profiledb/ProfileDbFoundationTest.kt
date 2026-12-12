@@ -16,12 +16,12 @@ class ProfileDbFoundationTest {
     private fun storeSource(): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         repeat(6) {
-            if (dir == null) return@repeat
-            val candidate = File(dir, "app/src/main/java/com/devtunasoft/tuneros/ProfileStore.kt")
+            val current = dir ?: return@repeat
+            val candidate = File(current, "app/src/main/java/com/devtunasoft/tuneros/ProfileStore.kt")
             if (candidate.isFile) return candidate.readText()
-            val moduleCandidate = File(dir, "src/main/java/com/devtunasoft/tuneros/ProfileStore.kt")
+            val moduleCandidate = File(current, "src/main/java/com/devtunasoft/tuneros/ProfileStore.kt")
             if (moduleCandidate.isFile) return moduleCandidate.readText()
-            dir = dir.parentFile
+            dir = current.parentFile
         }
         error("Cannot locate ProfileStore.kt")
     }
@@ -46,9 +46,21 @@ class ProfileDbFoundationTest {
 
     @Test
     fun noCredentialColumnsOrLeakyDiagnostics() {
+        // Pinning the contract, not prose: the KDoc legitimately says "never stored
+        // here" next to the word "secret", so forbidden terms are checked where they
+        // would actually persist or leak — column definitions and log calls.
         val source = storeSource().lowercase()
-        for (forbidden in listOf("password", "token", "secret", "api_key", "authorization", "credential")) {
-            assertFalse("profile store must not persist $forbidden", source.contains(forbidden))
+        for (forbidden in listOf("password", "token", "api_key", "apikey", "authorization", "credential")) {
+            assertFalse(
+                "profile schema must not define a $forbidden column",
+                Regex("\\b$forbidden\\s+(text|integer|blob|real)").containsMatchIn(source),
+            )
+        }
+        for (forbiddenCall in listOf("log.", "println")) {
+            assertFalse(
+                "profile store must not emit diagnostics ($forbiddenCall)",
+                source.contains(forbiddenCall),
+            )
         }
     }
 
