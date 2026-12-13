@@ -2564,14 +2564,35 @@ class MainActivity : Activity() {
                 // wait can drop focus on touch-mode devices (the Android TV emulator starts
                 // in touch mode), which makes the ring check flaky/racy.
                 cell.isFocusableInTouchMode = true
-                cell.requestFocus()
             }
         }
-        val ringed = waitForScreen(10_000) { channelCellRingShown("Ring One") }
+        // Request focus and confirm the ring on the UI thread in one pass: requestFocus()
+        // is synchronous but the foreground drawable state may lag a layout pass on the TV
+        // emulator, so retry the request while polling. This also survives a late layout
+        // from the notifyDataSetChanged() above stealing focus back to the list.
+        val ringed = waitForScreen(10_000) {
+            val cell = channelCell("Ring One") ?: return@waitForScreen false
+            if (!cell.hasFocus()) {
+                cell.isFocusableInTouchMode = true
+                cell.requestFocusFromTouch()
+            }
+            cell.hasFocus() && cell.foreground?.state?.contains(android.R.attr.state_focused) == true
+        }
+        val diagnostic = onUiText {
+            val cell = channelCell("Ring One")
+            when {
+                cell == null -> "cell missing"
+                else -> "focused=${cell.hasFocus()} shown=${cell.isShown} touchFocusable=${cell.isFocusableInTouchMode} fgFocused=${cell.foreground?.state?.contains(android.R.attr.state_focused) == true} windowFocus=${window?.decorView?.hasWindowFocus() == true}"
+            }
+        }
         onUi {
             channelCell("Ring One")?.isFocusableInTouchMode = savedTouchFocusable
         }
-        report("focus-ring-on-channel-row", rendered && ringed, "a focused channel cell draws the focus ring")
+        report(
+            "focus-ring-on-channel-row",
+            rendered && ringed,
+            if (rendered && ringed) "a focused channel cell draws the focus ring" else "a focused channel cell draws the focus ring ($diagnostic)",
+        )
         onUi { renderChannels() }
     }
 
