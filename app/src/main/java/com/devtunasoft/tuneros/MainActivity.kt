@@ -2555,6 +2555,15 @@ class MainActivity : Activity() {
             val now = System.currentTimeMillis() / 1000L
             channelAdapter.update(rows, null, now, now + 3_600L, now, emptySet())
             channelList.setSelectionFromTop(0, 0)
+            // Force synchronous layout so the cell exists within this UI message; a background
+            // renderChannels() may otherwise overwrite the rows between polls.
+            if (channelList.width > 0 && channelList.height > 0) {
+                channelList.measure(
+                    View.MeasureSpec.makeMeasureSpec(channelList.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(channelList.height, View.MeasureSpec.EXACTLY),
+                )
+                channelList.layout(channelList.left, channelList.top, channelList.right, channelList.bottom)
+            }
         }
         onUi { showRows() }
         val rendered = waitForScreen(15_000) { channelCell("Ring One") != null }
@@ -2562,27 +2571,24 @@ class MainActivity : Activity() {
         onUi {
             channelCell("Ring One")?.let { cell -> savedTouchFocusable = cell.isFocusableInTouchMode }
         }
-        // Request focus and confirm the ring on the UI thread. A background render can
-        // overwrite the injected rows (notifyDataSetChanged clears focus/ring state), so
-        // re-apply rows only when the target cell is actually missing, then wait for layout
-        // before retrying focus. Keep the cell touch-focusable through the assertion window.
+        // Request focus and confirm the ring atomically on the UI thread. Re-apply test rows
+        // only when overwritten by a background render, then force layout so the cell exists
+        // in the same UI message (notifyDataSetChanged is async by default).
         var ringed = false
         val ringDeadline = System.currentTimeMillis() + 10_000L
         while (System.currentTimeMillis() < ringDeadline) {
-            val missing = onUiBool { channelCell("Ring One") == null }
-            if (missing) {
-                onUi { showRows() }
-                waitForScreen(2_000) { channelCell("Ring One") != null }
-                Thread.sleep(100)
-                continue
-            }
             val ok = onUiBool {
-                val cell = channelCell("Ring One") ?: return@onUiBool false
-                if (!cell.hasFocus()) {
-                    cell.isFocusableInTouchMode = true
-                    cell.requestFocusFromTouch()
+                var cell = channelCell("Ring One")
+                if (cell == null) {
+                    showRows()
+                    cell = channelCell("Ring One")
                 }
-                cell.hasFocus() && cell.foreground?.state?.contains(android.R.attr.state_focused) == true
+                val c = cell ?: return@onUiBool false
+                if (!c.hasFocus()) {
+                    c.isFocusableInTouchMode = true
+                    c.requestFocusFromTouch()
+                }
+                c.hasFocus() && c.foreground?.state?.contains(android.R.attr.state_focused) == true
             }
             if (ok) {
                 ringed = true
@@ -2593,7 +2599,7 @@ class MainActivity : Activity() {
         val diagnostic = onUiText {
             val cell = channelCell("Ring One")
             when {
-                cell == null -> "cell missing"
+                cell == null -> "cell missing (listChildren=${channelList.childCount} listW=${channelList.width} listH=${channelList.height} adapterCount=${channelAdapter.count})"
                 else -> "focused=${cell.hasFocus()} shown=${cell.isShown} touchFocusable=${cell.isFocusableInTouchMode} fgFocused=${cell.foreground?.state?.contains(android.R.attr.state_focused) == true} windowFocus=${window?.decorView?.hasWindowFocus() == true}"
             }
         }
