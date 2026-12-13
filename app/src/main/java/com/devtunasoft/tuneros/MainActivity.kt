@@ -2566,28 +2566,28 @@ class MainActivity : Activity() {
                 cell.isFocusableInTouchMode = true
             }
         }
-        // Request focus and confirm the ring on the UI thread in one pass: requestFocus()
-        // is synchronous but the foreground drawable state may lag a layout pass on the TV
-        // emulator, so retry the request while polling. This also survives a late layout
-        // from the notifyDataSetChanged() above stealing focus back to the list.
-        // Re-apply test rows only when they were overwritten by a background render; avoid
-        // re-applying on every poll because notifyDataSetChanged() clears focus/ring state.
+        // Request focus and confirm the ring on the UI thread. If a background render
+        // overwrote the injected rows, re-apply them and wait for layout to materialize the
+        // cell before requesting focus (notifyDataSetChanged() is async w.r.t. layout, and
+        // re-applying on every poll would clear focus/ring state).
         var ringed = false
         val ringDeadline = System.currentTimeMillis() + 10_000L
         while (System.currentTimeMillis() < ringDeadline) {
-            val ok = onUiBool {
-                var cell = channelCell("Ring One")
-                if (cell == null) {
+            val missing = onUiBool { channelCell("Ring One") == null }
+            if (missing) {
+                onUi {
                     val now = System.currentTimeMillis() / 1000L
                     channelAdapter.update(rows, null, now, now + 3_600L, now, emptySet())
-                    cell = channelCell("Ring One")
                 }
-                val c = cell ?: return@onUiBool false
-                if (!c.hasFocus()) {
-                    c.isFocusableInTouchMode = true
-                    c.requestFocusFromTouch()
+                waitForScreen(2_000) { channelCell("Ring One") != null }
+            }
+            val ok = onUiBool {
+                val cell = channelCell("Ring One") ?: return@onUiBool false
+                if (!cell.hasFocus()) {
+                    cell.isFocusableInTouchMode = true
+                    cell.requestFocusFromTouch()
                 }
-                c.hasFocus() && c.foreground?.state?.contains(android.R.attr.state_focused) == true
+                cell.hasFocus() && cell.foreground?.state?.contains(android.R.attr.state_focused) == true
             }
             if (ok) {
                 ringed = true
