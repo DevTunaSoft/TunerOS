@@ -2571,7 +2571,13 @@ class MainActivity : Activity() {
         // emulator, so retry the request while polling. This also survives a late layout
         // from the notifyDataSetChanged() above stealing focus back to the list.
         val ringed = waitForScreen(10_000) {
-            val cell = channelCell("Ring One") ?: return@waitForScreen false
+            var cell = channelCell("Ring One")
+            if (cell == null) {
+                // A background render replaced our test rows; re-apply them and keep waiting.
+                val now = System.currentTimeMillis() / 1000L
+                channelAdapter.update(rows, null, now, now + 3_600L, now, emptySet())
+                cell = channelCell("Ring One") ?: return@waitForScreen false
+            }
             if (!cell.hasFocus()) {
                 cell.isFocusableInTouchMode = true
                 cell.requestFocusFromTouch()
