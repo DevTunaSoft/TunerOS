@@ -2551,35 +2551,30 @@ class MainActivity : Activity() {
      */
     private fun runChannelRowRingCheck(report: (String, Boolean, String) -> Unit) {
         val rows = listOf(uiCheckChannel("Ring One", "News"), uiCheckChannel("Ring Two", "News"))
-        onUi {
+        fun showRows() {
             val now = System.currentTimeMillis() / 1000L
             channelAdapter.update(rows, null, now, now + 3_600L, now, emptySet())
+            channelList.setSelectionFromTop(0, 0)
         }
+        onUi { showRows() }
         val rendered = waitForScreen(15_000) { channelCell("Ring One") != null }
         var savedTouchFocusable = false
         onUi {
-            channelCell("Ring One")?.let { cell ->
-                savedTouchFocusable = cell.isFocusableInTouchMode
-                // Keep touch-focusable through the ring assertion: restoring it before the
-                // wait can drop focus on touch-mode devices (the Android TV emulator starts
-                // in touch mode), which makes the ring check flaky/racy.
-                cell.isFocusableInTouchMode = true
-            }
+            channelCell("Ring One")?.let { cell -> savedTouchFocusable = cell.isFocusableInTouchMode }
         }
-        // Request focus and confirm the ring on the UI thread. If a background render
-        // overwrote the injected rows, re-apply them and wait for layout to materialize the
-        // cell before requesting focus (notifyDataSetChanged() is async w.r.t. layout, and
-        // re-applying on every poll would clear focus/ring state).
+        // Request focus and confirm the ring on the UI thread. A background render can
+        // overwrite the injected rows (notifyDataSetChanged clears focus/ring state), so
+        // re-apply rows only when the target cell is actually missing, then wait for layout
+        // before retrying focus. Keep the cell touch-focusable through the assertion window.
         var ringed = false
         val ringDeadline = System.currentTimeMillis() + 10_000L
         while (System.currentTimeMillis() < ringDeadline) {
             val missing = onUiBool { channelCell("Ring One") == null }
             if (missing) {
-                onUi {
-                    val now = System.currentTimeMillis() / 1000L
-                    channelAdapter.update(rows, null, now, now + 3_600L, now, emptySet())
-                }
+                onUi { showRows() }
                 waitForScreen(2_000) { channelCell("Ring One") != null }
+                Thread.sleep(100)
+                continue
             }
             val ok = onUiBool {
                 val cell = channelCell("Ring One") ?: return@onUiBool false
