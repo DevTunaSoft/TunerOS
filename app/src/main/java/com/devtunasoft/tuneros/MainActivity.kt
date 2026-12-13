@@ -2570,19 +2570,30 @@ class MainActivity : Activity() {
         // is synchronous but the foreground drawable state may lag a layout pass on the TV
         // emulator, so retry the request while polling. This also survives a late layout
         // from the notifyDataSetChanged() above stealing focus back to the list.
-        val ringed = waitForScreen(10_000) {
-            var cell = channelCell("Ring One")
-            if (cell == null) {
-                // A background render replaced our test rows; re-apply them and keep waiting.
-                val now = System.currentTimeMillis() / 1000L
-                channelAdapter.update(rows, null, now, now + 3_600L, now, emptySet())
-                cell = channelCell("Ring One") ?: return@waitForScreen false
+        // Re-apply test rows only when they were overwritten by a background render; avoid
+        // re-applying on every poll because notifyDataSetChanged() clears focus/ring state.
+        var ringed = false
+        val ringDeadline = System.currentTimeMillis() + 10_000L
+        while (System.currentTimeMillis() < ringDeadline) {
+            val ok = onUiBool {
+                var cell = channelCell("Ring One")
+                if (cell == null) {
+                    val now = System.currentTimeMillis() / 1000L
+                    channelAdapter.update(rows, null, now, now + 3_600L, now, emptySet())
+                    cell = channelCell("Ring One")
+                }
+                val c = cell ?: return@onUiBool false
+                if (!c.hasFocus()) {
+                    c.isFocusableInTouchMode = true
+                    c.requestFocusFromTouch()
+                }
+                c.hasFocus() && c.foreground?.state?.contains(android.R.attr.state_focused) == true
             }
-            if (!cell.hasFocus()) {
-                cell.isFocusableInTouchMode = true
-                cell.requestFocusFromTouch()
+            if (ok) {
+                ringed = true
+                break
             }
-            cell.hasFocus() && cell.foreground?.state?.contains(android.R.attr.state_focused) == true
+            Thread.sleep(300)
         }
         val diagnostic = onUiText {
             val cell = channelCell("Ring One")
