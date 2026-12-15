@@ -62,6 +62,7 @@ import com.devtunasoft.tuneros.core.SourceRecoveryPolicy
 import com.devtunasoft.tuneros.core.StreamDoctor
 import com.devtunasoft.tuneros.core.PlayerReusePolicy
 import com.devtunasoft.tuneros.core.PlaylistParser
+import com.devtunasoft.tuneros.core.RecordingGuideDecision
 import com.devtunasoft.tuneros.core.RecordingPolicy
 import com.devtunasoft.tuneros.core.TimelineEntry
 import com.devtunasoft.tuneros.multiview.ExoPlayerMultiviewPlayer
@@ -1877,6 +1878,17 @@ class MainActivity : Activity() {
             showStatus("Focus a guide program first")
             return
         }
+        // DVR-07: the guide gate admits DASH (.mpd), HLS (.m3u8) and raw URLs alike.
+        // Whether the manifest behind the URL is recordable is decided fail-closed
+        // by the recording service/core planner (protected DASH, separate renditions
+        // and unsupported forms still refuse there) — never by this button.
+        when (val decision = RecordingPolicy.guideRecordDecision(channel, program)) {
+            RecordingGuideDecision.Admit -> Unit
+            is RecordingGuideDecision.Refuse -> {
+                showStatus(decision.reason)
+                return
+            }
+        }
         val now = System.currentTimeMillis() / 1000
         if (now >= program.endEpochSeconds) {
             showStatus("That program has already ended")
@@ -1953,6 +1965,7 @@ class MainActivity : Activity() {
         object AlreadyScheduled : Reservation()
         object NotReserved : Reservation()
         object SourceNotSaved : Reservation()
+        class Refused(val reason: String) : Reservation()
         class Failed(val reason: String) : Reservation()
     }
 
@@ -1972,6 +1985,7 @@ class MainActivity : Activity() {
     /** The status line for one reservation. */
     private fun statusFor(outcome: Reservation, title: String): String = when (outcome) {
         is Reservation.Conflict -> "Recording conflict with: " + outcome.title
+        is Reservation.Refused -> outcome.reason
         Reservation.AlreadyScheduled -> "Recording already scheduled"
         Reservation.NotReserved -> "Could not reserve DVR schedule"
         Reservation.SourceNotSaved -> "Could not securely save the recording source"
@@ -1990,6 +2004,13 @@ class MainActivity : Activity() {
         program: GuideProgram,
         seriesRuleId: String? = null,
     ): Reservation {
+        // DVR-07: same guide gate as the immediate Record action. DASH/HLS/raw
+        // http(s) URLs are admitted here; the service/core planner still refuses
+        // unsupported manifests fail-closed at capture time.
+        when (val decision = RecordingPolicy.guideRecordDecision(channel, program)) {
+            RecordingGuideDecision.Admit -> Unit
+            is RecordingGuideDecision.Refuse -> return Reservation.Refused(decision.reason)
+        }
         val safeChannel = channel.id.take(40).replace(Regex("[^A-Za-z0-9._-]"), "_")
         val id = "$safeChannel-${program.startEpochSeconds}"
         val sourceKey = "scheduled_recording.$id"
