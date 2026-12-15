@@ -368,12 +368,19 @@ class MainActivity : Activity() {
         guideMappingStore = GuideMappingStore(this)
         guideMappings = guideMappingStore.load()
         guideDoctorButton = button("Guide Doctor") { openGuideDoctor() }
-        root.addView(guideDoctorButton)
         // Profiles: ensures the default profile on first run and restores the last
         // selection. Runs on the serial worker (SQLite); the button label updates
-        // when the snapshot arrives.
+        // when the snapshot arrives. Both controls share one row: on a 540dp TV
+        // screen with the source panel open, a separate 48dp profile row squeezed
+        // the guide list to zero height and hid every channel row.
         profileButton = button("Profile: …") { openProfilePicker() }
-        root.addView(profileButton)
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(guideDoctorButton, LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(profileButton, LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        })
         worker.execute {
             val snapshot = runCatching { profileManager.ensureCurrentProfile() }.getOrNull()
             runOnUiThread {
