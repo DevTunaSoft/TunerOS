@@ -6,7 +6,9 @@ data class Channel(
     val group: String? = null, val userAgent: String? = null, val referer: String? = null,
     /**
      * Key for user data such as favorites and guide mappings. The playlist parser sets it from the guide ID, or the
-     * name when there is none, plus an occurrence number. It never uses the stream URL. Empty for channels built in code.
+     * name when there is none, plus an occurrence number, scoped by the playlist source (see
+     * [ProviderScopedIdentity]; the default source keeps the legacy derivation). It never uses the stream URL.
+     * Empty for channels built in code.
      */
     val stableKey: String = "",
 ) {
